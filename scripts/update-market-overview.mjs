@@ -22,23 +22,35 @@ if (!SUPABASE_URL || !SUPABASE_KEY) throw new Error("SUPABASE_URL and SUPABASE_S
 const snapshot = JSON.parse(await fs.readFile(DATA_FILE, "utf8"));
 const indexCodeById = { hstech:"HSTECH", hsli:"HSLI", hsmi:"HSMI", hssi:"HSSI", stockconnect:"STOCK_CONNECT" };
 
+const startedAt = Date.now();
 function isoDate(daysAgo) {
-  return new Date(Date.now() - daysAgo * DAY_MS).toISOString().slice(0, 10);
+  return new Date(startedAt - daysAgo * DAY_MS).toISOString().slice(0, 10);
 }
 
 async function fetchRows(table, query) {
   const rows = [];
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${query}`, {
-      headers: {
-        apikey:SUPABASE_KEY,
-        authorization:`Bearer ${SUPABASE_KEY}`,
-        range:`${offset}-${offset + PAGE_SIZE - 1}`,
-        "range-unit":"items"
+    let page;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const response = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${query}`, {
+          signal:AbortSignal.timeout(45000),
+          headers: {
+            apikey:SUPABASE_KEY,
+            authorization:`Bearer ${SUPABASE_KEY}`,
+            range:`${offset}-${offset + PAGE_SIZE - 1}`,
+            "range-unit":"items"
+          }
+        });
+        if (!response.ok) throw new Error(`${table}: ${response.status} ${await response.text()}`);
+        page = await response.json();
+        break;
+      } catch (error) {
+        if (attempt >= 4) throw error;
+        console.warn(`Retrying ${table} at offset ${offset} (attempt ${attempt})`);
+        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
       }
-    });
-    if (!response.ok) throw new Error(`${table}: ${response.status} ${await response.text()}`);
-    const page = await response.json();
+    }
     rows.push(...page);
     if (page.length < PAGE_SIZE) break;
   }
@@ -46,6 +58,7 @@ async function fetchRows(table, query) {
 }
 
 function number(value) {
+  if (value == null || value === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
 }
@@ -68,15 +81,22 @@ function percentile(values, current) {
   return usable.length === 1 ? 100 : (lower + .5 * Math.max(0, equal - 1)) / (usable.length - 1) * 100;
 }
 
-async function fetchCurrentWeeklyRows() {
+// Bound offsets and follow the database indexes. A day's rows can span pages.
+async function fetchHistory(table, query, dateField, days) {
   const rows = [];
-  // The database index starts with index_code. Query one scope at a time so the
-  // snapshot job never scans the full multi-year metrics table for recent rows.
+  for (let from = days; from >= 0; from -= 28) {
+    const page = await fetchRows(table,
+      `${query}&${dateField}=gte.${isoDate(from)}&${dateField}=lt.${isoDate(from - 28)}&order=${dateField}.desc,stock_code.asc`);
+    rows.push(...page.reverse());
+  }
+  return rows;
+}
+
+async function fetchWeeklyRows(fields, days) {
+  const rows = [];
   for (const indexCode of Object.values(indexCodeById)) {
-    rows.push(...await fetchRows(
-      "hk_market_insight_metrics_weekly",
-      `select=${CURRENT_WEEKLY_FIELDS.join(",")}&index_code=eq.${indexCode}&week_date=gte.${isoDate(45)}&order=week_date.asc`
-    ));
+    rows.push(...await fetchHistory("hk_market_insight_metrics_weekly",
+      `select=${fields}&index_code=eq.${indexCode}`, "week_date", days));
   }
   return rows;
 }
@@ -111,10 +131,10 @@ function metricTrend(dates, codes, signalAt) {
 }
 
 const [weeklyRows, currentWeeklyRows, shortRows, connectRows, securities] = await Promise.all([
-  fetchRows("hk_market_insight_metrics_weekly", `select=index_code,stock_code,week_date,bias_5w_pct,bias_speed_30w_pct&week_date=gte.${isoDate(760)}&order=week_date.asc`),
-  fetchCurrentWeeklyRows(),
-  fetchRows("hk_short_positions_weekly", `select=stock_code,report_date,short_ratio_pct&report_date=gte.${isoDate(420)}&short_ratio_pct=not.is.null&order=report_date.asc`),
-  fetchRows("hk_stock_connect_holdings_daily", `select=stock_code,holding_date,total_holding_shares,holding_ratio_pct&holding_date=gte.${isoDate(420)}&total_holding_shares=not.is.null&completeness=eq.official_aggregate&order=holding_date.asc`),
+  fetchWeeklyRows("index_code,stock_code,week_date,bias_5w_pct,bias_speed_30w_pct", 760),
+  fetchWeeklyRows(CURRENT_WEEKLY_FIELDS.join(","), 45),
+  fetchHistory("hk_short_positions_weekly", "select=stock_code,report_date,short_ratio_pct&short_ratio_pct=not.is.null", "report_date", 420),
+  fetchHistory("hk_stock_connect_holdings_daily", "select=stock_code,holding_date,total_holding_shares,holding_ratio_pct&total_holding_shares=not.is.null&completeness=eq.official_aggregate", "holding_date", 420),
   fetchRows("market_securities", "select=stock_code,name_zh,name_en&order=stock_code.asc")
 ]);
 
@@ -173,8 +193,22 @@ const currentUniverseRows = [...latestWeeklyByIndexAndCode.values()].map((row) =
     connect_change_5w_pct:connectRatio !== null && connectPrevious !== null ? connectRatio - connectPrevious : null
   };
 });
+const asOf = currentUniverseRows.map((row) => row.week_date).filter(Boolean).sort().at(-1);
+if (!asOf || asOf < isoDate(9) || asOf < snapshot.currentUniverse?.asOf) {
+  throw new Error(`Missing or stale weekly metrics: ${asOf}. Keeping the previous snapshot.`);
+}
+for (const { code, members } of Object.values(snapshot.constituents.indexes)) {
+  const eligible = new Set(members.map((member) => String(member.code).padStart(5, "0")));
+  const valid = currentUniverseRows.filter((row) => row.index_code === code && eligible.has(row.stock_code)
+    && row.week_date === asOf && row.index_return_quality === "official_hsi"
+    && row.bias_5w_pct != null && row.excess_five_week_return_pct != null);
+  if (valid.length < eligible.size * .8) {
+    throw new Error(`Incomplete weekly metrics: ${code} ${asOf} ${valid.length}/${eligible.size}`);
+  }
+  console.log(`${code} ${asOf}: ${valid.length}/${eligible.size} with weekly bias and excess return`);
+}
 snapshot.currentUniverse = {
-  asOf:currentUniverseRows.map((row) => row.week_date).filter(Boolean).sort().at(-1) || null,
+  asOf,
   fields:CURRENT_UNIVERSE_FIELDS,
   rows:currentUniverseRows.map((row) => CURRENT_UNIVERSE_FIELDS.map((field) => row[field] ?? null))
 };

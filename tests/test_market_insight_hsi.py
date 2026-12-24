@@ -2,7 +2,7 @@ import importlib.util
 import pathlib
 import unittest
 from unittest import mock
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 ROOT = pathlib.Path(__file__).parents[1]
 SPEC = importlib.util.spec_from_file_location('hsi_ingest', ROOT / 'scripts/market-data-ingest.py')
@@ -10,6 +10,23 @@ M = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(M)
 
 class HsiBenchmarkTests(unittest.TestCase):
+    def test_holiday_week_finishes_after_thursday_half_day(self):
+        for day in (24, 31):
+            morning = datetime(2026, 12, day, 11, tzinfo=M.HONG_KONG_TZ)
+            key = morning.date() + timedelta(days=1)
+            self.assertEqual(M.latest_completed_week_date(morning), key - timedelta(weeks=1))
+            self.assertEqual(M.latest_completed_week_date(morning.replace(hour=13)), key)
+            self.assertEqual(M.latest_completed_week_date(morning + timedelta(days=1)), key)
+            self.assertEqual(M.week_key(morning.date().isoformat()), key.isoformat())
+
+    def test_five_closes_are_enough_for_bias_only(self):
+        candles = [[f"2026-11-{d:02d}", "0", str(d)] for d in (1, 8, 15, 22, 29)]
+        with mock.patch.object(M, "json_request", return_value={"data":{"hk00001":{"week":candles}}}):
+            prices = M.fetch_weekly_prices("00001")
+        row = M.metric_rows("HSLI", "00001", prices, {1:{},5:{}}, "official_hsi")[-1]
+        self.assertAlmostEqual(row["bias_5w_pct"], (29 / 15 - 1) * 100)
+        self.assertIsNone(row["excess_five_week_return_pct"])
+
     def test_same_stock_has_identical_excess_across_groups(self):
         prices = [((date(2026, 8, 21) + timedelta(weeks=i)).isoformat(), 100+i*2) for i in range(8)]
         hsi = [(day, 200+i) for i,(day,_) in enumerate(prices)]
@@ -38,9 +55,12 @@ class HsiBenchmarkTests(unittest.TestCase):
             with mock.patch.object(M,'MARKET_INSIGHTS_FILE',f.name), mock.patch.object(M,'fetch_hsi_prices',return_value=prices) as hsi, mock.patch.object(M,'fetch_weekly_prices',return_value=prices), mock.patch.object(M,'fetch_index_weekly_prices',side_effect=AssertionError('old benchmark')):
                 client=mock.Mock()
                 client.upsert.side_effect=lambda table,rows,*a,**kw:len(rows)
-                M.ingest_weekly_metrics(client)
+                M.ingest_weekly_metrics(client, start=date(2026, 10, 9))
                 hsi.assert_called_once_with('week')
                 rows=next(c.args[1] for c in client.upsert.call_args_list if c.args[0]=='hk_market_insight_metrics_weekly')
+                self.assertEqual(len(rows), 2)
+                self.assertTrue(all(r['week_date'] == '2026-10-09' and r['bias_5w_pct'] is not None
+                                    and r['excess_five_week_return_pct'] is not None for r in rows))
                 self.assertTrue(all(r['index_return_quality']=='official_hsi' for r in rows))
                 index_rows=next(c.args[1] for c in client.upsert.call_args_list if c.args[0]=='market_index_weekly_prices')
                 self.assertEqual({r['index_code'] for r in index_rows},{'HSI'})

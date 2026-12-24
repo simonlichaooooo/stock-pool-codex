@@ -77,9 +77,15 @@ def date_range(start: date, end: date):
 
 def latest_completed_week_date(now: datetime | None = None) -> date:
     hong_kong_now = now.astimezone(HONG_KONG_TZ) if now else datetime.now(HONG_KONG_TZ)
+    # Christmas and New Year's Day on Friday close the HK week on Thursday.
+    # Keep Friday as the calendar key, and the source's trading date on each row.
+    if (hong_kong_now.weekday() == 3 and hong_kong_now.month == 12
+            and hong_kong_now.day in (24, 31) and hong_kong_now.hour >= 13):
+        return hong_kong_now.date() + timedelta(days=1)
     days_since_friday = (hong_kong_now.weekday() - 4) % 7
     cutoff = hong_kong_now.date() - timedelta(days=days_since_friday)
-    if hong_kong_now.weekday() == 4 and hong_kong_now.hour < 16:
+    if hong_kong_now.weekday() == 4 and hong_kong_now.hour < 16 and (
+            hong_kong_now.month, hong_kong_now.day) not in ((12, 25), (1, 1)):
         cutoff -= timedelta(days=7)
     return cutoff
 
@@ -535,7 +541,8 @@ def fetch_weekly_prices(stock_code: str, count: int = 320) -> list[tuple[str, fl
                     continue
                 if row[0] and close > 0:
                     result.append((str(row[0]), close))
-            if len(result) >= 6:
+            # Five closes are enough for bias, even before the first 5-week return.
+            if len(result) >= 5:
                 return result
             last_error = RuntimeError(f"Weekly prices returned too few rows for {stock_code}: {len(result)}")
         except Exception as error:
@@ -981,7 +988,8 @@ def metric_coverage(rows: list[dict], indexes: dict) -> dict[str, dict]:
     return summary
 
 
-def ingest_weekly_metrics(client: SupabaseRest, *, dry_run: bool = False, workers: int = 10) -> int:
+def ingest_weekly_metrics(client: SupabaseRest, *, dry_run: bool = False, workers: int = 10,
+                          start: date = METRIC_START) -> int:
     started = datetime.now(timezone.utc).isoformat()
     completed_week = latest_completed_week_date()
     with open(MARKET_INSIGHTS_FILE, encoding="utf-8") as handle:
@@ -1004,10 +1012,16 @@ def ingest_weekly_metrics(client: SupabaseRest, *, dry_run: bool = False, worker
                 failures[code] = str(error)
             if completed % 50 == 0 or completed == len(futures):
                 print(f"Weekly prices: {completed}/{len(futures)}")
+    latest_day = index_prices[-1][0]
+    fresh = sum(bool(prices) and prices[-1][0] == latest_day for prices in prices_by_code.values())
+    if fresh < len(codes) * 0.9:
+        raise RuntimeError(f"Incomplete weekly prices for {latest_day}: {fresh}/{len(codes)}")
+    print(f"Current weekly prices for {latest_day}: {fresh}/{len(codes)}")
+    start_day = start.isoformat()
     all_rows = []
     all_index_price_rows = [
         {"index_code": "HSI", "week_date": day, "close_price": close,
-         "price_source": "tencent_hsi_weekly"} for day, close in index_prices
+         "price_source": "tencent_hsi_weekly"} for day, close in index_prices if day >= start_day
     ]
     index_failures = {}
     for index_id, item in indexes.items():
@@ -1017,7 +1031,9 @@ def ingest_weekly_metrics(client: SupabaseRest, *, dry_run: bool = False, worker
             code = normalize_code(member["code"])
             prices = prices_by_code.get(code)
             if prices:
-                all_rows.extend(metric_rows(index_code, code, prices, index_returns, quality))
+                # Calculate from the full price series before restricting database writes.
+                all_rows.extend(row for row in metric_rows(index_code, code, prices, index_returns, quality)
+                                if row["week_date"] >= start_day)
     if not all_rows:
         raise RuntimeError("No weekly metric rows were calculated")
     coverage = metric_coverage(all_rows, indexes)
@@ -1033,7 +1049,7 @@ def ingest_weekly_metrics(client: SupabaseRest, *, dry_run: bool = False, worker
             "hk_market_insight_metrics_weekly", all_rows,
             "index_code,stock_code,week_date", chunk_size=500)
     if not dry_run:
-        client.insert_run("weekly_metrics", started, METRIC_START, date.today(),
+        client.insert_run("weekly_metrics", started, start, date.fromisoformat(latest_day),
                           "partial" if failures or index_failures else "success", written,
                           {"stocks_requested": len(codes), "stocks_loaded": len(prices_by_code),
                            "failed_stocks": failures, "indexes": list(indexes),
@@ -1137,6 +1153,7 @@ def main() -> int:
 
     metrics = subparsers.add_parser("metrics")
     metrics.add_argument("--workers", type=int, default=10)
+    metrics.add_argument("--start", type=parse_date, default=METRIC_START)
 
     monthly_metrics = subparsers.add_parser("monthly-metrics")
     monthly_metrics.add_argument("--workers", type=int, default=10)
@@ -1157,7 +1174,7 @@ def main() -> int:
         start = args.start or (args.end - timedelta(days=max(0, args.lookback_days - 1)))
         ingest_stock_connect(client, start, args.end, pause=args.pause, dry_run=args.dry_run)
     elif args.command == "metrics":
-        ingest_weekly_metrics(client, dry_run=args.dry_run, workers=args.workers)
+        ingest_weekly_metrics(client, dry_run=args.dry_run, workers=args.workers, start=args.start)
     elif args.command == "monthly-metrics":
         ingest_monthly_metrics(client, dry_run=args.dry_run, workers=args.workers)
     elif args.command == "issued-shares":

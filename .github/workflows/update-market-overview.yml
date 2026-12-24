@@ -7,16 +7,22 @@ on:
       - "scripts/update-market-overview.mjs"
       - ".github/workflows/update-market-overview.yml"
   schedule:
+    # 香港时间周五 19:20，独立于耗时较长的股本采集任务。
     - cron: "20 11 * * 5"
     - cron: "30 12 * * 1-5"
   workflow_dispatch:
+    inputs:
+      weekly:
+        description: Recalculate weekly prices before building the snapshot
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
 concurrency:
   group: update-market-overview
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   update:
@@ -29,6 +35,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Update weekly metrics before publishing
+        if: github.event_name == 'push' || github.event.schedule == '20 11 * * 5' || inputs.weekly
+        run: |
+          python -m unittest discover -s tests -p 'test_market_insight*.py'
+          python scripts/market-data-ingest.py metrics --start "$(date -u -d '16 weeks ago' +%F)"
       - name: Build market overview snapshot
         run: node scripts/update-market-overview.mjs
       - name: Commit updated overview

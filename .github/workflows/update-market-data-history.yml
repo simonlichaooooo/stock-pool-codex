@@ -10,8 +10,7 @@ on:
     - cron: "0 10 * * 5"
     # 香港时间工作日 20:00：港股通数据；每次回看 10 天以修复节假日和迟到数据。
     - cron: "0 12 * * 1-5"
-    # 香港时间周五 19:00：周线收盘后计算并持久化市场洞察指标。
-    - cron: "0 11 * * 5"
+    # 周线指标在 update-market-overview 中先入库，再生成页面快照。
     # 香港时间工作日 20:30：更新当月及历史月度超额收益。
     - cron: "30 12 * * 1-5"
   workflow_dispatch:
@@ -86,9 +85,6 @@ jobs:
       - name: Run scheduled Stock Connect update
         if: env.MARKET_DATA_SKIP != '1' && github.event_name == 'schedule' && github.event.schedule == '0 12 * * 1-5'
         run: python scripts/market-data-ingest.py stock-connect --lookback-days 10
-      - name: Run scheduled weekly metrics update
-        if: env.MARKET_DATA_SKIP != '1' && github.event_name == 'schedule' && github.event.schedule == '0 11 * * 5'
-        run: python scripts/market-data-ingest.py metrics
       - name: Run scheduled monthly metrics update
         if: env.MARKET_DATA_SKIP != '1' && github.event_name == 'schedule' && github.event.schedule == '30 12 * * 1-5'
         run: python scripts/market-data-ingest.py monthly-metrics
