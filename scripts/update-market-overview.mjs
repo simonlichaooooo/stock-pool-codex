@@ -395,6 +395,14 @@ for (const scopeId of ["all", "stockconnect", "hstech", "hsli", "hsmi", "hssi"])
 if (scopes.all.metrics.short.asOf !== shortDate) {
   throw new Error(`SFC trend does not cover ${shortDate}`);
 }
+// A re-used HK ticker can retain the delisted issuer's name in the security master.
+if (/ZHONGJI INNOLIGHT/i.test(byCode["3308"]?.name || "")) {
+  for (const {members} of Object.values(snapshot.constituents.indexes)) {
+    for (const member of members) {
+      if (Number(member.code) === 3308 && member.name === "金鹰商贸集团") member.name = "中际旭创";
+    }
+  }
+}
 await refreshMarketInsightNames(snapshot);
 snapshot.marketOverview = { generatedAt:new Date().toISOString(), scopes };
 snapshot.generatedAt = new Date().toISOString();
