@@ -53,6 +53,9 @@ jobs:
       - name: Refresh Stock Connect and short ratios before the snapshot
         if: github.event.schedule == '20 11 * * 5' || github.event_name == 'workflow_dispatch'
         run: python scripts/refresh-market-shorts.py
+      - name: Check for gaps in Stock Connect history
+        if: github.event.schedule != '20 11 * * 5'
+        run: python scripts/refresh-market-shorts.py --repair-connect-gaps
       - name: Build market overview snapshot
         run: node scripts/update-market-overview.mjs
       - name: Commit updated overview

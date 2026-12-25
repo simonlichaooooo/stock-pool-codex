@@ -69,12 +69,49 @@ def refresh_connect(client, snapshot):
 
 
 
+def repair_connect_gaps(client, snapshot):
+    """Fill missing weekdays in the last four months, without relabeling holidays."""
+    latest = date.fromisoformat(snapshot["stockConnect"]["asOf"])
+    counts = {r["date"]: r["holdings"] for r in snapshot["stockConnect"].get("recentCoverage", [])}
+    missing = []
+    for day in ingest.date_range(latest - timedelta(days=120), latest):
+        key = day.isoformat()
+        if day.weekday() >= 5 or counts.get(key, 0) >= 500:
+            continue
+        # Probe dates outside the previous snapshot window or already repaired.
+        existing = client._request("GET", f"hk_stock_connect_holdings_daily?holding_date=eq.{key}"
+                                  "&completeness=eq.official_aggregate&select=stock_code&limit=500")
+        if len(existing) < 500:
+            missing.append(day)
+    if not missing:
+        print("No outstanding Stock Connect dates")
+        return
+    session = ingest.HkexSouthboundSession()
+    affected = set()
+    for day in missing:
+        actual, records = session.fetch(day)
+        if actual != day:
+            print(f"No distinct HKEX report for {day}: source returned {actual}")
+            continue
+        holdings, securities, _ = ingest.hkex_stock_connect_rows(day, records)
+        client.upsert("market_securities", securities, "stock_code")
+        client.upsert("hk_stock_connect_holdings_daily", holdings, "stock_code,holding_date")
+        affected.update(records)
+        print(f"Backfilled {day}: {len(holdings)} official holdings", flush=True)
+    if affected:
+        refresh_ratios(client, snapshot, affected)
+
+
 if __name__ == "__main__":
     snapshot = json.loads(Path(ingest.MARKET_INSIGHTS_FILE).read_text(encoding="utf-8"))
     parser = argparse.ArgumentParser()
     parser.add_argument("--connect-only", action="store_true")
+    parser.add_argument("--repair-connect-gaps", action="store_true")
+    args = parser.parse_args()
     client = ingest.SupabaseRest()
-    if parser.parse_args().connect_only:
+    if args.repair_connect_gaps:
+        repair_connect_gaps(client, snapshot)
+    elif args.connect_only:
         refresh_connect(client, snapshot)
     else:
         latest = refresh(client, snapshot, datetime.now(ingest.HONG_KONG_TZ).date())

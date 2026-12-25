@@ -30,6 +30,22 @@ class ShortRefreshTests(unittest.TestCase):
             self.assertEqual(list(map(len, codes)), [10,10,3])
             self.assertEqual(codes[0][0], "00001")
 
+    def test_only_backfill_missing_days_confirmed_by_the_exchange(self):
+        client = mock.Mock()
+        client._request.return_value = []
+        days = [date(2026, 10, d) for d in (1, 2, 3)]
+        self.snapshot["stockConnect"] = {"asOf":"2026-10-03", "recentCoverage":[]}
+        session = mock.Mock()
+        session.fetch.side_effect = [(date(2026, 9, 30), {}), (days[1], {"00700":{"shares":120}})]
+        with mock.patch.object(M.ingest, "date_range", return_value=days), \
+                mock.patch.object(M.ingest, "HkexSouthboundSession", return_value=session), \
+                mock.patch.object(M, "refresh_ratios") as ratios:
+            M.repair_connect_gaps(client, self.snapshot)
+            self.assertEqual(session.fetch.call_count, 2)
+            self.assertEqual(client.upsert.call_count, 2)
+            self.assertEqual(client.upsert.call_args.args[1][0]["holding_date"], "2026-10-02")
+            ratios.assert_called_once_with(client, self.snapshot, {"00700"})
+
     def test_missing_and_zero_short_positions_stay_distinct(self):
         html = (ROOT / "index.html").read_text()
         def function(start, end):

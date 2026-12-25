@@ -186,7 +186,7 @@ if (latestConnectDate < isoDate(8) || latestConnectDate < snapshot.stockConnect?
     latestConnectRows.length < Object.keys(snapshot.stockConnect?.byCode || {}).length * .8) {
   throw new Error(`Incomplete HKEX positions for ${latestConnectDate}: ${publishedCount} disclosed ratios`);
 }
-const recentCoverage = [...groupBy(connectRows.filter(row => row.holding_date >= isoDate(100)), "holding_date")]
+const recentCoverage = [...groupBy(connectRows.filter(row => row.holding_date >= isoDate(121)), "holding_date")]
   .map(([date, rows]) => ({
     date, holdings:rows.length,
     published:rows.filter(row => number(row.source_reported_ratio_pct) !== null).length,
