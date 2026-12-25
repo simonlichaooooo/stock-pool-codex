@@ -4334,13 +4334,16 @@
     .market-insight-meta a:hover { text-decoration:underline; }
     .market-insight-meta.market-insight-meta-bottom { margin-top:10px; margin-bottom:0; }
     .market-insight-table .table-scroll { max-height:calc(100vh - 140px); }
-    .market-insight-table table { min-width:1380px; }
+    .market-insight-table table { min-width:1320px; }
     .market-insight-table th { white-space:nowrap; }
     .market-insight-table th, .market-insight-table th * { text-decoration:none !important; }
     .market-insight-table .stock-name { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     @media (min-width:761px) {
       .market-insight-table .sticky-col { width:170px; min-width:170px; max-width:170px; }
       .market-insight-table .stock-name { max-width:146px; }
+      .market-insight-table .turnover-col { width:80px; padding-inline:5px; }
+      .market-insight-table .turnover-col .market-insight-sort { gap:3px; line-height:1.25; text-align:center; }
+      .market-insight-table .turnover-col .stock-code { display:inline; font-size:11px; font-weight:600; }
     }
     .market-insight-table .stock-code { display:flex; align-items:center; gap:6px; white-space:nowrap; }
     .market-insight-metric { min-width:112px; font-variant-numeric:tabular-nums; }
@@ -7090,7 +7093,7 @@
         : !row.turnover || row.turnover["missing" + days] ? "交易数据不足" : "前期换手率合计为零";
       const estimate = row.turnover?.["estimated" + days] ? "，部分历史股本为估算值" : "";
       const title = explanation + estimate + " · 截至 " + (state.marketTurnover?.asOf || "--");
-      return `<td data-label="${days}日成交扩量" class="num ${cls}" title="${escapeHtml(title)}"><span>${text}</span></td>`;
+      return `<td data-label="${days}日成交扩量" class="num turnover-col ${cls}" title="${escapeHtml(title)}"><span>${text}</span></td>`;
     }
 
     function marketInsightExcessCell(value, star = false, metricWeekDate = null) {
@@ -7489,8 +7492,8 @@
               <thead><tr>
                 <th class="sticky-col">${marketInsightSortHeader("股票名称", "rating")}</th>
                 <th class="num">${marketInsightSortHeader("5周超额收益", "excess5w")}</th>
-                <th class="num">${marketInsightSortHeader("3日成交扩量", "d3")}</th>
-                <th class="num">${marketInsightSortHeader("10日成交扩量", "d10")}</th>
+                <th class="num turnover-col">${marketInsightSortHeader("成交扩量", "d3", "3日")}</th>
+                <th class="num turnover-col">${marketInsightSortHeader("成交扩量", "d10", "10日")}</th>
                 <th class="num">${marketInsightBiasSortHeader(5)}</th>
                 <th class="num">${marketInsightBiasSortHeader(30)}</th>
                 <th class="num">${marketInsightBiasSortHeader(40)}</th>
