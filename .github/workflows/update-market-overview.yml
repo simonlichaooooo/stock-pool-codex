@@ -10,6 +10,7 @@ on:
   schedule:
     # 香港时间周五 19:20，独立于耗时较长的股本采集任务。
     - cron: "20 11 * * 5"
+    # 工作日 20:30 先回看最近 10 天港股通持仓，再刷新比例、发布快照。
     - cron: "30 12 * * 1-5"
   workflow_dispatch:
     inputs:
@@ -44,8 +45,13 @@ jobs:
       - name: Update weekly metrics before publishing
         if: github.event.schedule == '20 11 * * 5' || inputs.weekly
         run: python scripts/market-data-ingest.py metrics --start "$(date -u -d '16 weeks ago' +%F)"
-      - name: Catch up SFC reports and refresh historical ratios
-        if: github.event_name != 'schedule' || github.event.schedule == '20 11 * * 5'
+      - name: Import daily HKEX Stock Connect holdings
+        if: github.event.schedule == '30 12 * * 1-5'
+        run: |
+          python scripts/market-data-ingest.py stock-connect --lookback-days 10
+          python scripts/refresh-market-shorts.py --connect-only
+      - name: Refresh Stock Connect and short ratios before the snapshot
+        if: github.event.schedule == '20 11 * * 5' || github.event_name == 'workflow_dispatch'
         run: python scripts/refresh-market-shorts.py
       - name: Build market overview snapshot
         run: node scripts/update-market-overview.mjs

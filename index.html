@@ -6418,7 +6418,7 @@
         else if (change < 0) { changeText = `5周减持 ${formatted}`; changeClass = "decrease"; }
         else changeText = "5周持平 0.00%";
       }
-      return `<td data-label="港股通持仓比例" class="num market-insight-metric"><div><span>${Number.isFinite(connectRatio) ? `${marketInsightRuleStar(star, "5周港股通持仓增加")}${connectRatio.toFixed(2)}%` : "--"}</span><small class="market-insight-holding-change market-insight-connect-change ${changeClass}">${changeText}</small></div></td>`;
+      return `<td data-label="港股通持仓比例" class="num market-insight-metric"><div><span>${Number.isFinite(connectRatio) ? `${marketInsightRuleStar(star, "5周港股通持仓增加")}${connectRatio.toFixed(2)}%${row.connectRatioBasis === "calculated" ? "（计算）" : ""}` : "--"}</span><small class="market-insight-holding-change market-insight-connect-change ${changeClass}">${changeText}</small></div></td>`;
     }
 
     function marketInsightIssuedShares(row) {
@@ -6434,6 +6434,7 @@
     function marketInsightConnectRatio(row) {
       const storedRatio = row.stockConnectRatio === null || row.stockConnectRatio === undefined || row.stockConnectRatio === "" ? NaN : Number(row.stockConnectRatio);
       if (Number.isFinite(storedRatio)) return storedRatio;
+      if (row.connectReportVerified) return null;
       const shares = row.stockConnectShares === null || row.stockConnectShares === undefined || row.stockConnectShares === "" ? NaN : Number(row.stockConnectShares);
       const denominator = Number(row.stockConnectIssuedShares) > 0 ? Number(row.stockConnectIssuedShares) : marketInsightIssuedShares(row);
       return Number.isFinite(shares) && shares >= 0 && denominator > 0 ? shares / denominator * 100 : null;
@@ -6531,9 +6532,9 @@
           latestPrice,
           latestMarketCapCny,
           shortRatioStored:row.shortReportVerified ? row.shortRatioStored : value("short_ratio_pct"),
-          stockConnectRatio:value("connect_holding_ratio_pct"),
+          stockConnectRatio:row.connectReportVerified ? row.stockConnectRatio : value("connect_holding_ratio_pct"),
           shortChange5wPct:row.shortReportVerified ? row.shortChange5wPct : value("short_change_5w_pct"),
-          connectChange5wPct:value("connect_change_5w_pct"),
+          connectChange5wPct:row.connectReportVerified ? row.connectChange5wPct : value("connect_change_5w_pct"),
           biasMetrics: {
             ma5:{ bias:value("bias_5w_pct"), percentile:value("percentile_5w_2y"), speed:value("bias_speed_5w_pct") },
             ma30:{ bias:value("bias_30w_pct"), percentile:value("percentile_30w_2y"), speed:value("bias_speed_30w_pct") },
@@ -6652,6 +6653,9 @@
 
     function marketInsightStoredConnectRatio(row) {
       if (!row || !["complete", "official_aggregate"].includes(row.completeness)) return null;
+      const published = row.source_reported_ratio_pct;
+      if (row.completeness === "official_aggregate" && published != null && published !== "" &&
+          Number.isFinite(Number(published)) && Number(published) >= 0) return Number(published);
       if (row.ratio_quality === "missing_denominator") return null;
       const rawRatio = row.holding_ratio_pct;
       if (rawRatio === null || rawRatio === undefined || rawRatio === "") return null;
@@ -6833,7 +6837,7 @@
       const selectedIndex = marketInsightRowIndex(stock);
       const metricsPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_market_insight_metrics_weekly?index_code=eq.${encodeURIComponent(selectedIndex.code)}&stock_code=eq.${encodeURIComponent(stockCode)}&select=week_date,bias_5w_pct,bias_30w_pct,bias_40w_pct,bias_50w_pct,percentile_5w_2y,percentile_30w_2y,percentile_40w_2y,percentile_50w_2y&order=week_date.asc&limit=2000`) : Promise.resolve([]);
       const shortPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_short_positions_weekly?stock_code=eq.${encodeURIComponent(stockCode)}&select=report_date,short_shares,issued_shares,short_ratio_pct&order=report_date.asc&limit=2000`) : Promise.resolve([]);
-      const connectPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_stock_connect_holdings_daily?stock_code=eq.${encodeURIComponent(stockCode)}&select=holding_date,total_holding_shares,issued_shares,holding_ratio_pct,completeness,ratio_quality&order=holding_date.asc&limit=2000`) : Promise.resolve([]);
+      const connectPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_stock_connect_holdings_daily?stock_code=eq.${encodeURIComponent(stockCode)}&select=holding_date,total_holding_shares,issued_shares,holding_ratio_pct,source_reported_ratio_pct,completeness,ratio_quality&order=holding_date.asc&limit=2000`) : Promise.resolve([]);
       const [weeklyResult, metricsResult, shortResult, connectResult] = await Promise.allSettled([weeklyPromise, metricsPromise, shortPromise, connectPromise]);
       const persistedBiasHistory = {};
       if (metricsResult.status === "fulfilled" && metricsResult.value.length) {
@@ -7286,20 +7290,25 @@
       render();
       try {
         const activeConditions = state.marketInsightCustomFilters.filter((filter) => state.marketInsightCustomActiveIds.includes(filter.id)).flatMap((filter) => filter.conditions);
+        // Match position filters to the same dated disclosure used by the cells.
+        const positionConditions = activeConditions.filter(c => c.span === "5w" && (
+          (c.metric === "connectChange" && state.marketInsightSnapshot?.stockConnect?.ratiosIncluded) ||
+          (c.metric === "shortChange" && state.marketInsightSnapshot?.shortPositions?.ratiosIncluded)));
+        const databaseConditions = activeConditions.filter(c => !positionConditions.includes(c));
         const indexCodes = [...new Set((state.marketInsightRows || []).map((row) => MARKET_INSIGHT_BASE_INDEXES.find((item) => item.id === row.primaryIndexId)?.code).filter(Boolean))];
         if (!indexCodes.length || !activeConditions.length) throw new Error("没有可执行的指数或筛选条件");
         const result = [];
-        for (const indexCode of indexCodes) {
+        for (const indexCode of databaseConditions.length ? indexCodes : []) {
           if (requestId !== state.marketInsightCustomRequestId) return;
           try {
             const rows = await supabaseRequest("/rest/v1/rpc/filter_hk_market_insights", {
               method:"POST",
-              body:JSON.stringify({ p_index_codes:[indexCode], p_conditions:activeConditions })
+              body:JSON.stringify({ p_index_codes:[indexCode], p_conditions:databaseConditions })
             });
             result.push(...(rows || []));
           } catch (error) {
             if (!/57014|statement timeout/i.test(String(error?.message || error))) throw error;
-            result.push(...await fetchMarketInsightCustomBatches(indexCode, activeConditions, requestId));
+            result.push(...await fetchMarketInsightCustomBatches(indexCode, databaseConditions, requestId));
           }
         }
         if (requestId !== state.marketInsightCustomRequestId) return;
@@ -7307,12 +7316,14 @@
         state.marketInsightRows = state.marketInsightRows.map((row) => {
           const indexCode = MARKET_INSIGHT_BASE_INDEXES.find((item) => item.id === row.primaryIndexId)?.code;
           const match = byKey.get(`${indexCode}:${String(row.rawCode).padStart(5,"0")}`);
+          const positionMatch = evaluateMarketInsightCustomConditions({
+            connect_change_5w_pct:row.connectChange5wPct, short_change_5w_pct:row.shortChange5wPct
+          }, positionConditions, null, []);
           return {
             ...row,
-            customFilterMatch:match?.matches === true,
-            customFilterMissingConditions:match
-              ? Number(match.missing_condition_count) || 0
-              : activeConditions.length
+            customFilterMatch:positionMatch.matches && (!databaseConditions.length || match?.matches === true),
+            customFilterMissingConditions:positionMatch.missing_condition_count +
+              (match ? Number(match.missing_condition_count) || 0 : databaseConditions.length)
           };
         });
         if (requestId === state.marketInsightCustomRequestId) state.marketInsightCustomHistory = true;
@@ -7412,7 +7423,7 @@
             : state.marketInsightCustomError
               ? `<span class="market-insight-custom-status loss">${escapeHtml(state.marketInsightCustomError)}</span>`
               : activeCustomFilters.length && state.marketInsightCustomHistory === true
-                ? `<span class="market-insight-custom-status">数据库已按全部条件同时满足筛出 ${filteredRows.length} 只${customMissingRows ? `；${customMissingRows} 只数据不足未纳入` : ""}</span>`
+                ? `<span class="market-insight-custom-status">已按全部条件同时满足筛出 ${filteredRows.length} 只${customMissingRows ? `；${customMissingRows} 只数据不足未纳入` : ""}</span>`
                 : "";
       return `
         <section class="toolbar market-insight-head">
@@ -7484,7 +7495,7 @@
           ${index.id === "all" ? "全部视图合并港股通与四个指数范围并按股票代码去重，默认按最新市值降序排列。" : index.id === "watchlist" ? "自选视图汇总列表中手动加入的股票，默认按最新市值降序排列；再次点击“✓已加”可移出。" : index.id === "stockconnect" ? "港股通视图按港交所最新一期中国结算官方合计持仓名单收录，默认按最新市值降序排列。" : "列表默认按指数权重降序排列；公开成分接口未提供完整权重时，保留官方成分名单顺序。恒生科技权重采用2026年6月8日生效的恒指公司检讨结果。"}
           5周超额收益 = 股票最近5个完整周度区间的累计涨跌幅 − 恒生指数同期累计涨跌幅。所有股票统一使用恒生指数；同期数据不足时显示 --。
           空头持仓比例 = 证监会“合计须申报淡仓”股数 ÷ 报告日有效已发行股数。未披露或缺少历史股本时显示 --。
-          港股通比例为中国结算两个 CCASS 参与者的日终合计持仓占已发行股份比例。
+          港股通比例优先使用港交所公布的日终合计持仓参考比例，缺失时按当日有效股本计算并标注“计算”。5 周变动按同一口径比较。
           数据源：<a href="${escapeHtml(snapshot.shortPositions?.sourceUrl || "https://www.sfc.hk/TC/Regulatory-functions/Market/Short-position-reporting/Aggregated-reportable-short-positions-of-specified-shares")}" target="_blank" rel="noopener">香港证监会</a>、<a href="${escapeHtml(snapshot.stockConnect?.sourceUrl || "https://www3.hkexnews.hk/sdw/search/mutualmarket.aspx?t=hk")}" target="_blank" rel="noopener">港交所</a>、腾讯/东方财富周线行情。
         </p>
         ${state.marketInsightDetailCode ? renderMarketInsightDetailView() : ""}
@@ -7500,6 +7511,9 @@
         shortChange5wPct: snapshot.shortPositions?.byCode?.[item.rawCode]?.change5w ?? null,
         shortShares: snapshot.shortPositions?.byCode?.[item.rawCode]?.shares ?? null,
         shortValueHkd: snapshot.shortPositions?.byCode?.[item.rawCode]?.valueHkd ?? null,
+        connectReportVerified: snapshot.stockConnect?.ratiosIncluded === true,
+        connectRatioBasis: snapshot.stockConnect?.byCode?.[item.rawCode]?.basis ?? null,
+        connectChange5wPct: snapshot.stockConnect?.byCode?.[item.rawCode]?.change5w ?? null,
         stockConnectShares: snapshot.stockConnect?.byCode?.[item.rawCode]?.shares ?? null,
         stockConnectRatio: snapshot.stockConnect?.byCode?.[item.rawCode]?.ratio ?? null
       }));

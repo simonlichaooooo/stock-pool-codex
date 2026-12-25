@@ -134,7 +134,7 @@ const [weeklyRows, currentWeeklyRows, shortRows, connectRows, securities] = awai
   fetchWeeklyRows("index_code,stock_code,week_date,bias_5w_pct,bias_speed_30w_pct", 760),
   fetchWeeklyRows(CURRENT_WEEKLY_FIELDS.join(","), 45),
   fetchHistory("hk_short_positions_weekly", "select=stock_code,report_date,short_ratio_pct&short_ratio_pct=not.is.null", "report_date", 420),
-  fetchHistory("hk_stock_connect_holdings_daily", "select=stock_code,holding_date,total_holding_shares,holding_ratio_pct&total_holding_shares=not.is.null&completeness=eq.official_aggregate", "holding_date", 420),
+  fetchHistory("hk_stock_connect_holdings_daily", "select=stock_code,holding_date,total_holding_shares,holding_ratio_pct,source_reported_ratio_pct,ratio_quality&total_holding_shares=not.is.null&completeness=eq.official_aggregate", "holding_date", 420),
   fetchRows("market_securities", "select=stock_code,name_zh,name_en&order=stock_code.asc")
 ]);
 
@@ -156,23 +156,49 @@ snapshot.constituents.indexes.stockconnect = {
     return { code:displayCode(row.stock_code), name:security.name_zh || security.name_en || row.stock_code };
   }).sort((a, b) => a.code.localeCompare(b.code))
 };
-snapshot.stockConnect = {
-  asOf:latestConnectDate,
-  sourceUrl:"https://www3.hkexnews.hk/sdw/search/mutualmarket.aspx?t=hk",
-  byCode:Object.fromEntries(latestConnectRows.map((row) => [displayCode(row.stock_code), {
-    shares:number(row.total_holding_shares),
-    ratio:number(row.holding_ratio_pct)
-  }]))
-};
-
-function latestAndPrevious(rows, dateField, valueField) {
-  const usable = rows.filter((row) => number(row[valueField]) !== null);
-  const latest = usable.at(-1);
-  if (!latest) return { latest:null, previous:null };
-  const cutoff = new Date(`${latest[dateField]}T00:00:00Z`).getTime() - 35 * DAY_MS;
-  const previous = [...usable].reverse().find((row) => new Date(`${row[dateField]}T00:00:00Z`).getTime() <= cutoff) || null;
-  return { latest, previous };
+// Use one comparison date across the universe. A holiday can move a report
+// within the comparison week, but a long gap is not a five-week change.
+function comparisonRows(rows, dateField, asOf) {
+  const cutoff = new Date(asOf).getTime() - 35 * DAY_MS;
+  const target = new Date(cutoff).toISOString().slice(0, 10);
+  const day = rows.findLast(row => row[dateField] <= target)?.[dateField];
+  if (!day || cutoff - new Date(day).getTime() >= 7 * DAY_MS) return new Map();
+  return new Map(rows.filter(row => row[dateField] === day).map(row => [row.stock_code, row]));
 }
+
+function connectPosition(row, previous) {
+  // Compare percentages on the same basis at both endpoints. Never infer a
+  // historical ratio from today's share count, or carry a missing stock forward.
+  const published = number(row.source_reported_ratio_pct);
+  const calculated = item => item?.ratio_quality === "missing_denominator" ? null : number(item?.holding_ratio_pct);
+  const ratio = published ?? calculated(row);
+  const prior = published !== null ? number(previous?.source_reported_ratio_pct) : calculated(previous);
+  return {
+    shares:number(row.total_holding_shares), ratio,
+    basis:published !== null ? "hkex" : ratio !== null ? "calculated" : null,
+    change5w:ratio !== null && prior !== null ? Number((ratio - prior).toFixed(8)) : null
+  };
+}
+
+const connectPrevious = comparisonRows(connectRows, "holding_date", latestConnectDate);
+const publishedCount = latestConnectRows.filter(row => number(row.source_reported_ratio_pct) !== null).length;
+if (latestConnectDate < isoDate(8) || latestConnectDate < snapshot.stockConnect?.asOf || publishedCount < latestConnectRows.length * .8 ||
+    latestConnectRows.length < Object.keys(snapshot.stockConnect?.byCode || {}).length * .8) {
+  throw new Error(`Incomplete HKEX positions for ${latestConnectDate}: ${publishedCount} disclosed ratios`);
+}
+const recentCoverage = [...groupBy(connectRows.filter(row => row.holding_date >= isoDate(100)), "holding_date")]
+  .map(([date, rows]) => ({
+    date, holdings:rows.length,
+    published:rows.filter(row => number(row.source_reported_ratio_pct) !== null).length,
+    calculated:rows.filter(row => number(row.holding_ratio_pct) !== null).length
+  }));
+snapshot.stockConnect = {
+  asOf:latestConnectDate, ratiosIncluded:true, recentCoverage,
+  sourceUrl:"https://www3.hkexnews.hk/sdw/search/mutualmarket.aspx?t=hk",
+  byCode:Object.fromEntries(latestConnectRows.map(row => [
+    displayCode(row.stock_code), connectPosition(row, connectPrevious.get(row.stock_code))
+  ]))
+};
 
 const latestWeeklyByIndexAndCode = new Map();
 currentWeeklyRows.forEach((row) => latestWeeklyByIndexAndCode.set(`${row.index_code}:${row.stock_code}`, row));
@@ -188,11 +214,13 @@ const shortReport = await fetchRows("hk_short_positions_weekly",
 const tracked = new Set(Object.values(snapshot.constituents.indexes).flatMap(index =>
   index.members.map(member => String(member.code).padStart(5, "0"))));
 const trackedReport = shortReport.filter(row => tracked.has(row.stock_code));
-const shortLatestByCode = new Map([...groupBy(shortRows, "stock_code")].map(([code, rows]) => [code, latestAndPrevious(rows, "report_date", "short_ratio_pct")]));
+const shortLatestByCode = new Map(shortRows.filter(row => row.report_date === shortDate).map(row => [row.stock_code, row]));
+const shortPrevious = comparisonRows(shortRows, "report_date", shortDate);
 const byCode = {};
 let validRatios = 0;
 for (const row of trackedReport) {
-  const { latest, previous } = shortLatestByCode.get(row.stock_code) || {};
+  const latest = shortLatestByCode.get(row.stock_code);
+  const previous = shortPrevious.get(row.stock_code);
   const ratio = number(row.short_ratio_pct);
   const shares = number(row.short_shares);
   const issued = number(row.issued_shares);
@@ -217,18 +245,15 @@ if (trackedReport.length < 100 || validRatios < trackedReport.length * .8) {
 snapshot.shortPositions = { asOf:shortDate, ratiosIncluded:true, sourceUrl:snapshot.shortPositions.sourceUrl,
   reportUrl:shortReport[0].source_url, byCode };
 console.log(`SFC ${shortDate}: ${validRatios}/${trackedReport.length} ratios, ${shortReport.length} reports`);
-const connectLatestByCode = new Map([...groupBy(connectRows, "stock_code")].map(([code, rows]) => [code, latestAndPrevious(rows, "holding_date", "holding_ratio_pct")]));
 const currentUniverseRows = [...latestWeeklyByIndexAndCode.values()].map((row) => {
   const short = byCode[displayCode(row.stock_code)];
-  const connect = connectLatestByCode.get(row.stock_code) || {};
-  const connectRatio = number(connect.latest?.holding_ratio_pct);
-  const connectPrevious = number(connect.previous?.holding_ratio_pct);
+  const connect = snapshot.stockConnect.byCode[displayCode(row.stock_code)];
   return {
     ...row,
     short_ratio_pct:short?.ratio ?? null,
     short_change_5w_pct:short?.change5w ?? null,
-    connect_holding_ratio_pct:connectRatio,
-    connect_change_5w_pct:connectRatio !== null && connectPrevious !== null ? connectRatio - connectPrevious : null
+    connect_holding_ratio_pct:connect?.ratio ?? null,
+    connect_change_5w_pct:connect?.change5w ?? null
   };
 });
 const asOf = currentUniverseRows.map((row) => row.week_date).filter(Boolean).sort().at(-1);

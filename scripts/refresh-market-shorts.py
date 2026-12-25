@@ -1,6 +1,7 @@
 """Catch up SFC reports and refresh denominators before building the public snapshot."""
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import os
@@ -22,17 +23,24 @@ def refresh(client, snapshot, today):
     if latest >= start:
         ingest.ingest_short_positions(client, start, latest, latest_only=False, pause=0.2)
 
+    refresh_ratios(client, snapshot)
+    print(f"SFC as of {latest}")
+    return latest
+
+
+def refresh_ratios(client, snapshot, additional_codes=()):
     # The long HKEX filing job can time out before it reaches its ratio step.
     # Reuse the historical denominator RPC independently, in small transactions.
-    codes = sorted({ingest.normalize_code(member["code"])
+    codes = sorted(set(additional_codes) | {ingest.normalize_code(member["code"])
                     for scope in snapshot["constituents"]["indexes"].values()
                     for member in scope["members"]})
-    updated = 0
+    updated = connect_updated = 0
     for offset in range(0, len(codes), 10):
         for attempt in range(3):
             try:
                 result = client.rpc("refresh_hk_holding_ratios", {"p_stock_codes": codes[offset:offset + 10]})
                 updated += result["short_updated"]
+                connect_updated += result.get("connect_updated", 0)
                 break
             except (RuntimeError, OSError):
                 if attempt == 2:
@@ -40,13 +48,36 @@ def refresh(client, snapshot, today):
                 time.sleep(2 ** attempt)
         if offset % 100 == 0:
             print(f"Refreshed {min(offset + 10, len(codes))}/{len(codes)} stocks", flush=True)
-    print(f"SFC as of {latest}, refreshed {updated} short position ratios")
-    return latest
+    print(f"Refreshed {updated} short position ratios, {connect_updated} Stock Connect ratios")
+
+
+def refresh_connect(client, snapshot):
+    # Include new listings that are not in yesterday's snapshot yet.
+    table = "hk_stock_connect_holdings_daily"
+    query = "completeness=eq.official_aggregate&total_holding_shares=gt.0"
+    latest = client._request("GET", f"{table}?{query}&select=holding_date&order=holding_date.desc&limit=1")[0]["holding_date"]
+    codes = set()
+    while True:
+        rows = client._request("GET", f"{table}?{query}&holding_date=eq.{latest}&select=stock_code"
+                              f"&order=stock_code.asc&limit=500&offset={len(codes)}")
+        codes.update(row["stock_code"] for row in rows)
+        if len(rows) < 500:
+            break
+    if latest < snapshot["stockConnect"]["asOf"] or len(codes) < 500:
+        raise RuntimeError(f"Incomplete Stock Connect holdings for {latest}")
+    refresh_ratios(client, snapshot, codes)
+
 
 
 if __name__ == "__main__":
     snapshot = json.loads(Path(ingest.MARKET_INSIGHTS_FILE).read_text(encoding="utf-8"))
-    latest = refresh(ingest.SupabaseRest(), snapshot, datetime.now(ingest.HONG_KONG_TZ).date())
-    if os.getenv("GITHUB_ENV"):
-        with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
-            print(f"SFC_EXPECTED_DATE={latest}", file=output)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--connect-only", action="store_true")
+    client = ingest.SupabaseRest()
+    if parser.parse_args().connect_only:
+        refresh_connect(client, snapshot)
+    else:
+        latest = refresh(client, snapshot, datetime.now(ingest.HONG_KONG_TZ).date())
+        if os.getenv("GITHUB_ENV"):
+            with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+                print(f"SFC_EXPECTED_DATE={latest}", file=output)
