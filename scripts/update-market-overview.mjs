@@ -176,19 +176,57 @@ function latestAndPrevious(rows, dateField, valueField) {
 
 const latestWeeklyByIndexAndCode = new Map();
 currentWeeklyRows.forEach((row) => latestWeeklyByIndexAndCode.set(`${row.index_code}:${row.stock_code}`, row));
+// Read the report and its denominator together. Do not carry older positions
+// into a newer disclosure when a stock is absent or lacks a denominator.
+const shortDate = shortRows.at(-1)?.report_date;
+if (!shortDate || shortDate < snapshot.shortPositions.asOf ||
+    (process.env.SFC_EXPECTED_DATE && shortDate !== process.env.SFC_EXPECTED_DATE)) {
+  throw new Error(`SFC ratios not ready for ${process.env.SFC_EXPECTED_DATE || snapshot.shortPositions.asOf}`);
+}
+const shortReport = await fetchRows("hk_short_positions_weekly",
+  `select=stock_code,short_shares,short_value_hkd,issued_shares,ratio_quality,short_ratio_pct,source_url&report_date=eq.${shortDate}&order=stock_code.asc`);
+const tracked = new Set(Object.values(snapshot.constituents.indexes).flatMap(index =>
+  index.members.map(member => String(member.code).padStart(5, "0"))));
+const trackedReport = shortReport.filter(row => tracked.has(row.stock_code));
 const shortLatestByCode = new Map([...groupBy(shortRows, "stock_code")].map(([code, rows]) => [code, latestAndPrevious(rows, "report_date", "short_ratio_pct")]));
+const byCode = {};
+let validRatios = 0;
+for (const row of trackedReport) {
+  const { latest, previous } = shortLatestByCode.get(row.stock_code) || {};
+  const ratio = number(row.short_ratio_pct);
+  const shares = number(row.short_shares);
+  const issued = number(row.issued_shares);
+  if (ratio !== null) {
+    if (!(issued > 0) || shares === null || Math.abs(shares / issued * 100 - ratio) > 1e-7 ||
+        latest?.report_date !== shortDate || number(latest.short_ratio_pct) !== ratio) {
+      throw new Error(`Inconsistent SFC ratio for ${row.stock_code} on ${shortDate}`);
+    }
+    validRatios++;
+  }
+  const prior = number(previous?.short_ratio_pct);
+  const security = securityByCode.get(row.stock_code);
+  byCode[displayCode(row.stock_code)] = {
+    shares, valueHkd:number(row.short_value_hkd), name:security?.name_en || security?.name_zh || row.stock_code,
+    issuedShares:issued, quality:row.ratio_quality, ratio,
+    change5w:ratio !== null && prior !== null ? ratio - prior : null
+  };
+}
+if (trackedReport.length < 100 || validRatios < trackedReport.length * .8) {
+  throw new Error(`Incomplete SFC ratios: ${validRatios}/${trackedReport.length} on ${shortDate}`);
+}
+snapshot.shortPositions = { asOf:shortDate, ratiosIncluded:true, sourceUrl:snapshot.shortPositions.sourceUrl,
+  reportUrl:shortReport[0].source_url, byCode };
+console.log(`SFC ${shortDate}: ${validRatios}/${trackedReport.length} ratios, ${shortReport.length} reports`);
 const connectLatestByCode = new Map([...groupBy(connectRows, "stock_code")].map(([code, rows]) => [code, latestAndPrevious(rows, "holding_date", "holding_ratio_pct")]));
 const currentUniverseRows = [...latestWeeklyByIndexAndCode.values()].map((row) => {
-  const short = shortLatestByCode.get(row.stock_code) || {};
+  const short = byCode[displayCode(row.stock_code)];
   const connect = connectLatestByCode.get(row.stock_code) || {};
-  const shortRatio = number(short.latest?.short_ratio_pct);
-  const shortPrevious = number(short.previous?.short_ratio_pct);
   const connectRatio = number(connect.latest?.holding_ratio_pct);
   const connectPrevious = number(connect.previous?.holding_ratio_pct);
   return {
     ...row,
-    short_ratio_pct:shortRatio,
-    short_change_5w_pct:shortRatio !== null && shortPrevious !== null ? shortRatio - shortPrevious : null,
+    short_ratio_pct:short?.ratio ?? null,
+    short_change_5w_pct:short?.change5w ?? null,
     connect_holding_ratio_pct:connectRatio,
     connect_change_5w_pct:connectRatio !== null && connectPrevious !== null ? connectRatio - connectPrevious : null
   };
@@ -320,6 +358,9 @@ for (const scopeId of ["all", "stockconnect", "hstech", "hsli", "hsmi", "hssi"])
   }};
 }
 
+if (scopes.all.metrics.short.asOf !== shortDate) {
+  throw new Error(`SFC trend does not cover ${shortDate}`);
+}
 snapshot.marketOverview = { generatedAt:new Date().toISOString(), scopes };
 snapshot.generatedAt = new Date().toISOString();
 await fs.writeFile(DATA_FILE, `${JSON.stringify(snapshot, null, 2)}\n`);

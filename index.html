@@ -6390,6 +6390,7 @@
     function marketInsightShortRatio(row) {
       const storedRatio = row.shortRatioStored === null || row.shortRatioStored === undefined || row.shortRatioStored === "" ? NaN : Number(row.shortRatioStored);
       if (Number.isFinite(storedRatio)) return storedRatio;
+      if (row.shortReportVerified) return null;
       if (row.shortShares === null || row.shortShares === undefined || row.shortShares === "") return null;
       const shortShares = Number(row.shortShares);
       const issuedShares = Number(row.shortIssuedShares) > 0 ? Number(row.shortIssuedShares) : marketInsightIssuedShares(row);
@@ -6529,9 +6530,9 @@
           ...row,
           latestPrice,
           latestMarketCapCny,
-          shortRatioStored:value("short_ratio_pct"),
+          shortRatioStored:row.shortReportVerified ? row.shortRatioStored : value("short_ratio_pct"),
           stockConnectRatio:value("connect_holding_ratio_pct"),
-          shortChange5wPct:value("short_change_5w_pct"),
+          shortChange5wPct:row.shortReportVerified ? row.shortChange5wPct : value("short_change_5w_pct"),
           connectChange5wPct:value("connect_change_5w_pct"),
           biasMetrics: {
             ma5:{ bias:value("bias_5w_pct"), percentile:value("percentile_5w_2y"), speed:value("bias_speed_5w_pct") },
@@ -6828,21 +6829,12 @@
       render();
       const stockCode = String(rawCode).padStart(5, "0");
       const weeklyPromise = fetchTencentWeeklySeries(stock).catch(() => fetchEastmoneyWeeklySeries(stock));
-      const quotePromise = fetchQuote(stock).catch(() => stock);
       const canLoadDatabase = state.session?.access_token && state.session.access_token !== "local-demo";
       const selectedIndex = marketInsightRowIndex(stock);
       const metricsPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_market_insight_metrics_weekly?index_code=eq.${encodeURIComponent(selectedIndex.code)}&stock_code=eq.${encodeURIComponent(stockCode)}&select=week_date,bias_5w_pct,bias_30w_pct,bias_40w_pct,bias_50w_pct,percentile_5w_2y,percentile_30w_2y,percentile_40w_2y,percentile_50w_2y&order=week_date.asc&limit=2000`) : Promise.resolve([]);
       const shortPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_short_positions_weekly?stock_code=eq.${encodeURIComponent(stockCode)}&select=report_date,short_shares,issued_shares,short_ratio_pct&order=report_date.asc&limit=2000`) : Promise.resolve([]);
       const connectPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_stock_connect_holdings_daily?stock_code=eq.${encodeURIComponent(stockCode)}&select=holding_date,total_holding_shares,issued_shares,holding_ratio_pct,completeness,ratio_quality&order=holding_date.asc&limit=2000`) : Promise.resolve([]);
-      const [weeklyResult, quoteResult, metricsResult, shortResult, connectResult] = await Promise.allSettled([weeklyPromise, quotePromise, metricsPromise, shortPromise, connectPromise]);
-      const issuedShares = quoteResult.status === "fulfilled" ? marketInsightIssuedShares({ ...stock, ...quoteResult.value }) : marketInsightIssuedShares(stock);
-      const ratioValue = (storedRatio, shares, storedIssuedShares) => {
-        const ratio = storedRatio === null || storedRatio === undefined || storedRatio === "" ? NaN : Number(storedRatio);
-        if (Number.isFinite(ratio)) return ratio;
-        const denominator = Number(storedIssuedShares) > 0 ? Number(storedIssuedShares) : issuedShares;
-        const numerator = shares === null || shares === undefined || shares === "" ? NaN : Number(shares);
-        return Number.isFinite(numerator) && numerator >= 0 && Number(denominator) > 0 ? numerator / Number(denominator) * 100 : NaN;
-      };
+      const [weeklyResult, metricsResult, shortResult, connectResult] = await Promise.allSettled([weeklyPromise, metricsPromise, shortPromise, connectPromise]);
       const persistedBiasHistory = {};
       if (metricsResult.status === "fulfilled" && metricsResult.value.length) {
         [5, 30, 40, 50].forEach((period) => {
@@ -6850,7 +6842,7 @@
           persistedBiasHistory[`p${period}`] = metricsResult.value.flatMap((row) => row[`percentile_${period}w_2y`] === null ? [] : [{ date:row.week_date, value:Number(row[`percentile_${period}w_2y`]) }]).filter((row) => Number.isFinite(row.value));
         });
       }
-      const shortHistory = shortResult.status === "fulfilled" ? shortResult.value.map((row) => ({ date:row.report_date, value:ratioValue(row.short_ratio_pct, row.short_shares, row.issued_shares) })).filter((row) => Number.isFinite(row.value)) : [];
+      const shortHistory = shortResult.status === "fulfilled" ? shortResult.value.map((row) => ({ date:row.report_date, value:row.short_ratio_pct == null ? null : Number(row.short_ratio_pct) })).filter((row) => Number.isFinite(row.value)) : [];
       const connectHistory = connectResult.status === "fulfilled" ? connectResult.value.flatMap((row) => {
         const value = marketInsightStoredConnectRatio(row);
         return Number.isFinite(value) ? [{ date:row.holding_date, value }] : [];
@@ -6864,7 +6856,7 @@
         connectHistory,
         priceHistory
       };
-      const errors = [weeklyResult, quoteResult, metricsResult, shortResult, connectResult].filter((result) => result.status === "rejected").map((result) => result.reason?.message || String(result.reason));
+      const errors = [weeklyResult, metricsResult, shortResult, connectResult].filter((result) => result.status === "rejected").map((result) => result.reason?.message || String(result.reason));
       state.marketInsightDetailError = errors.length ? `部分历史数据加载失败：${errors.join("；")}` : "";
       state.marketInsightDetailLoading = false;
       render();
@@ -7491,7 +7483,7 @@
         <p class="market-insight-note">
           ${index.id === "all" ? "全部视图合并港股通与四个指数范围并按股票代码去重，默认按最新市值降序排列。" : index.id === "watchlist" ? "自选视图汇总列表中手动加入的股票，默认按最新市值降序排列；再次点击“✓已加”可移出。" : index.id === "stockconnect" ? "港股通视图按港交所最新一期中国结算官方合计持仓名单收录，默认按最新市值降序排列。" : "列表默认按指数权重降序排列；公开成分接口未提供完整权重时，保留官方成分名单顺序。恒生科技权重采用2026年6月8日生效的恒指公司检讨结果。"}
           5周超额收益 = 股票最近5个完整周度区间的累计涨跌幅 − 恒生指数同期累计涨跌幅。所有股票统一使用恒生指数；同期数据不足时显示 --。
-          空头持仓比例 = 证监会“合计须申报淡仓”股数 ÷ 行情总股本估算，不代表全市场全部空头；与证监会周度披露日期存在滞后。
+          空头持仓比例 = 证监会“合计须申报淡仓”股数 ÷ 报告日有效已发行股数。未披露或缺少历史股本时显示 --。
           港股通比例为中国结算两个 CCASS 参与者的日终合计持仓占已发行股份比例。
           数据源：<a href="${escapeHtml(snapshot.shortPositions?.sourceUrl || "https://www.sfc.hk/TC/Regulatory-functions/Market/Short-position-reporting/Aggregated-reportable-short-positions-of-specified-shares")}" target="_blank" rel="noopener">香港证监会</a>、<a href="${escapeHtml(snapshot.stockConnect?.sourceUrl || "https://www3.hkexnews.hk/sdw/search/mutualmarket.aspx?t=hk")}" target="_blank" rel="noopener">港交所</a>、腾讯/东方财富周线行情。
         </p>
@@ -7503,6 +7495,9 @@
       state.marketInsightSnapshot = snapshot;
       state.marketInsightRows = marketInsightConstituents(state.marketInsightIndexId, snapshot).map((item) => ({
         ...item,
+        shortReportVerified: snapshot.shortPositions?.ratiosIncluded === true,
+        shortRatioStored: snapshot.shortPositions?.byCode?.[item.rawCode]?.ratio ?? null,
+        shortChange5wPct: snapshot.shortPositions?.byCode?.[item.rawCode]?.change5w ?? null,
         shortShares: snapshot.shortPositions?.byCode?.[item.rawCode]?.shares ?? null,
         shortValueHkd: snapshot.shortPositions?.byCode?.[item.rawCode]?.valueHkd ?? null,
         stockConnectShares: snapshot.stockConnect?.byCode?.[item.rawCode]?.shares ?? null,

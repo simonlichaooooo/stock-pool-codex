@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "scripts/update-market-overview.mjs"
+      - "scripts/refresh-market-shorts.py"
       - ".github/workflows/update-market-overview.yml"
   schedule:
     # 香港时间周五 19:20，独立于耗时较长的股本采集任务。
@@ -38,11 +39,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Test market calculations
+        run: python -m unittest discover -s tests -p 'test_market_insight*.py'
       - name: Update weekly metrics before publishing
-        if: github.event_name == 'push' || github.event.schedule == '20 11 * * 5' || inputs.weekly
-        run: |
-          python -m unittest discover -s tests -p 'test_market_insight*.py'
-          python scripts/market-data-ingest.py metrics --start "$(date -u -d '16 weeks ago' +%F)"
+        if: github.event.schedule == '20 11 * * 5' || inputs.weekly
+        run: python scripts/market-data-ingest.py metrics --start "$(date -u -d '16 weeks ago' +%F)"
+      - name: Catch up SFC reports and refresh historical ratios
+        if: github.event_name != 'schedule' || github.event.schedule == '20 11 * * 5'
+        run: python scripts/refresh-market-shorts.py
       - name: Build market overview snapshot
         run: node scripts/update-market-overview.mjs
       - name: Commit updated overview
