@@ -72,7 +72,18 @@ for(const [key,desc,asc] of [['d3',[0,4,1,2,3],[2,1,4,0,3]],['d10',[1,4,3,0,2],[
 assert.match(marketTurnoverCell(rows[0],3),/\\+50.00%/);
 assert.match(marketTurnoverCell(rows[0],10),/-10.00%/);
 assert.equal(marketInsightRating(rows[4]).score,0);
-assert.deepEqual(rows.filter(r=>marketInsightRating(r).rules.slice(7).every(Boolean)),[rows[4]]);
-assert.deepEqual(MARKET_INSIGHT_RATING_RULES.slice(7).map(r=>r.label),["3日成交扩量","10日成交扩量"]);
+assert.deepEqual(MARKET_INSIGHT_RATING_RULES.slice(7).map(r=>r.label),["3日扩量","10日扩量","3日缩量","10日缩量"]);
+const signals = row => marketInsightRating(row).rules.slice(7);
+assert.deepEqual(rows.map(signals),[
+  [true,false,false,true],
+  [false,true,false,false],
+  [false,false,true,false],
+  [false,false,false,false],
+  [true,true,false,false]
+]);
+const shrinking = {turnover:{d3:-0.0001,d10:-100}};
+assert.deepEqual(signals(shrinking),[false,false,true,true]);
+assert.equal(marketInsightRating(shrinking).score,0);
+assert.deepEqual(signals({}),[false,false,false,false]);
 """
         subprocess.run(["node", "-e", script], check=True)

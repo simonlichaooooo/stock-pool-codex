@@ -4468,7 +4468,8 @@
     .market-insight-rating-score-row { width:100%; box-sizing:border-box; gap:8px; padding-right:154px; }
     .market-insight-rating-filters { display:flex; justify-content:flex-start; gap:6px; flex-wrap:wrap; }
     .market-insight-rule-filter-row { width:100%; max-width:100%; overflow-x:auto; padding-bottom:2px; scrollbar-width:thin; }
-    .market-insight-rule-filter-row .market-insight-rating-filters { flex-wrap:wrap; }
+    .market-insight-rule-filter-row .market-insight-rating-filters { flex-wrap:wrap; gap:5px; }
+    .market-insight-rule-filter-row button.rating-rule { padding-inline:6px; gap:4px; }
     .market-insight-rule-filter-row button { flex:0 0 auto; white-space:nowrap; }
     .market-insight-filter-tree { display:grid; gap:3px; margin:5px 0 0 7px; padding:8px 10px 9px; border:1px solid color-mix(in srgb,var(--brand) 13%,var(--line)); border-radius:7px; background:linear-gradient(145deg,color-mix(in srgb,var(--brand-soft) 20%,rgba(255,255,255,.68)),color-mix(in srgb,var(--panel) 88%,transparent)); box-shadow:inset 0 1px 0 rgba(255,255,255,.78); color:var(--muted); font-size:10.5px; line-height:1.35; }
     .market-insight-filter-tree::before { content:"筛选路径"; margin:0 0 2px 2px; color:color-mix(in srgb,var(--muted) 78%,var(--brand-strong)); font-size:9px; font-weight:650; letter-spacing:1.1px; }
@@ -7067,7 +7068,9 @@
         shortChange5w > 0,
         connectChange5w < 0,
         number(row.turnover?.d3) > 0,
-        number(row.turnover?.d10) > 0
+        number(row.turnover?.d10) > 0,
+        number(row.turnover?.d3) < 0,
+        number(row.turnover?.d10) < 0
       ];
       return { rules, score:rules.slice(0, 5).filter(Boolean).length };
     }
@@ -7080,8 +7083,10 @@
       { label:"港股通增持", title:"5周港股通持仓增加" },
       { label:"空头加空", title:"近5周空头仓位增长", icon:"↘", inverse:true },
       { label:"港股通减持", title:"近5周港股通仓位减少", icon:"↘", inverse:true },
-      { label:"3日成交扩量", title:"最近3个交易日换手率之和大于此前3个交易日", icon:"↗" },
-      { label:"10日成交扩量", title:"最近10个交易日换手率之和大于此前10个交易日", icon:"↗" }
+      { label:"3日扩量", title:"最近3个交易日的换手率之和高于此前3个交易日", icon:"↗" },
+      { label:"10日扩量", title:"最近10个交易日的换手率之和高于此前10个交易日", icon:"↗" },
+      { label:"3日缩量", title:"最近3个交易日的换手率之和低于此前3个交易日", icon:"↘", inverse:true },
+      { label:"10日缩量", title:"最近10个交易日的换手率之和低于此前10个交易日", icon:"↘", inverse:true }
     ];
 
     function marketTurnoverCell(row, days) {
