@@ -22,7 +22,7 @@ from pypdf import PdfReader
 ROOT = Path(__file__).resolve().parents[1]
 UNIVERSE_FILE = ROOT / "data" / "market-insights.json"
 USER_AGENT = "Mozilla/5.0 (compatible; stock-pool-hkex-official-capital/1.0)"
-PARSER_VERSION = "hkex-share-capital-v1"
+PARSER_VERSION = "hkex-share-capital-v2"
 HK_TZ = timezone(timedelta(hours=8))
 
 
@@ -179,6 +179,76 @@ def validate_shares(ex_treasury: int, treasury: int, total: int):
         raise ValueError(f"invalid share totals: {ex_treasury}+{treasury}!={total}")
 
 
+DATE_TEXT = r"\d{1,2}\s+[A-Za-z]+\s+\d{4}"
+BALANCES = r"\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)"
+MODERN_FORM = re.compile(r"Monthly Confirmation on Movements in Securities|Share Capital Movement\s*\n", re.I)
+
+
+def listed_section(text: str, code: str) -> tuple[str, int]:
+    # A header "Stock code: 02359" identifies the issuer even on A-share pages.
+    # Accept only the instrument field, bounded by the next class/instrument.
+    match = re.search(r"(?<!Multi-counter )\bStock code(?:\s*\(if listed(?: on SEHK)?\))?\s+"
+                      + re.escape(code) + r"\b", text, re.I)
+    if not match:
+        raise LookupError("listed share class not found")
+    block = re.split(r"\bStock code\s*\(if listed|(?:^|\n)\s*(?:\d+\.\s*)?(?:Class|Type) of shares\b",
+                     text[match.end():], maxsplit=1, flags=re.I)[0]
+    header = text[max(0, match.start()-250):match.start()]
+    if re.search(r"Listed on (?:the Exchange|SEHK)(?:\s*\(Note \d+\))?\s+No\s*$", header, re.I):
+        raise LookupError("not listed in HK")
+    if re.search(r"Description[^\n]*(?:SEHK|HKEX)\s*(?:and|&|/)\s*(?:SSE|SZSE|Shanghai|Shenzhen)", block[:250], re.I):
+        raise LookupError("combined exchange balance")
+    return block, match.start()
+
+
+def modern_capital(text: str, code: str, monthly: bool) -> list[dict]:
+    block, pos = listed_section(text, code)
+    if not re.match(r"\s*Listed on the exchange\s+Yes\b", block, re.I):
+        raise ValueError("HK listing not confirmed")
+    classes = re.findall(r"Class of shares\s+([^\n]+)\s+Type of shares\s+([^\n]+)", text[:pos], re.I)
+    share_class = classes[-1][0].strip() if classes else "listed shares"
+    if classes and classes[-1][1].strip().lower() not in ("not applicable", "n/a"):
+        share_class += " " + classes[-1][1].strip()
+    # Do not match authorised capital (A), or "Opening balance / Closing
+    # balance as at <prior date>" in the new movement form.
+    issued = re.search(r"\bB\.\s+Issued (?:shares|units)\b", block, re.I)
+    if not issued:
+        raise ValueError("issued section missing")
+    section = block[issued.end():]
+    def record(day, match):
+        ex, treasury, total = map(number, match.groups())
+        validate_shares(ex, treasury, total)
+        return dict(effective_date=day, share_class=share_class, issued_shares=total,
+                    issued_shares_ex_treasury=ex, treasury_shares=treasury)
+    closing = list(re.finditer(r"\bClosing balance" + BALANCES, section, re.I))
+    if monthly:
+        period = re.search(r"monthly balance of\s+([A-Za-z]+\s+\d{4})", text, re.I)
+        if not period or len(closing) != 1:
+            raise ValueError("ambiguous monthly balance")
+        start = datetime.strptime(period.group(1), "%B %Y").date()
+        return [record(start.replace(day=calendar.monthrange(start.year, start.month)[1]), closing[0])]
+    openings = list(re.finditer(r"Opening balance\s+Closing balance as at", section, re.I))
+    if not openings or len(openings) != len(closing):
+        raise ValueError("ambiguous movement dates or balances")
+    records = {}
+    for i, (opened, closed) in enumerate(zip(openings, closing)):
+        if opened.end() > closed.start() or (i and opened.start() < closing[i-1].end()):
+            raise ValueError("misaligned movement dates")
+        prior = closing[i-1].end() if i else 0
+        dates = re.findall(DATE_TEXT, section[prior:opened.start()])
+        if len(dates) != 1:
+            raise ValueError("ambiguous date preceding opening balance")
+        day = datetime.strptime(dates[0], "%d %B %Y").date()
+        records[day] = record(day, closed)
+    return [records[d] for d in sorted(records)]
+
+
+def parse_capital(text: str, code: str, monthly: bool) -> list[dict]:
+    if MODERN_FORM.search(text):
+        return modern_capital(text, code, monthly)
+    return [parse_monthly(text, code) if monthly else parse_next_day(text, code)]
+
+
 def parse_monthly(text: str, code: str) -> dict:
     period_match = re.search(r"For the month ended:\s*(\d{1,2}\s+[A-Za-z]+\s+\d{4})", text, re.I)
     if not period_match:
@@ -193,10 +263,7 @@ def parse_monthly(text: str, code: str) -> dict:
     if not section_match:
         raise ValueError("issued-shares section not found")
     section = section_match.group(0)
-    code_match = re.search(r"(?<!Multi-counter )Stock code(?: \(if listed(?: on SEHK)?\))?[^\n\d]{0,80}" + re.escape(code) + r"\b", section, re.I)
-    if not code_match:
-        raise LookupError("listed share class not found")
-    following = section[code_match.end():code_match.end() + 3000]
+    following, position = listed_section(section, code)
     balance = re.search(r"Balance at close of the month\s+([\d,]+)(?:\s+([\d,]+)\s+([\d,]+))?", following, re.I)
     if not balance:
         raise ValueError("monthly closing balance not found")
@@ -205,19 +272,14 @@ def parse_monthly(text: str, code: str) -> dict:
     else:
         total = ex_treasury = number(balance.group(1)); treasury = 0
     validate_shares(ex_treasury, treasury, total)
-    share_class = "listed units" if is_unit_filing else share_class_near(section, code_match.start())
+    share_class = "listed units" if is_unit_filing else share_class_near(section, position)
     return {"effective_date": datetime.strptime(period_match.group(1), "%d %B %Y").date(),
             "share_class": share_class, "issued_shares": total,
             "treasury_shares": treasury, "issued_shares_ex_treasury": ex_treasury}
 
 
 def parse_next_day(text: str, code: str) -> dict:
-    code_match = re.search(r"(?<!Multi-counter )Stock code(?: \(if listed(?: on SEHK)?\))?[^\n\d]{0,80}" + re.escape(code) + r"\b", text, re.I)
-    if not code_match:
-        raise LookupError("listed share class not found")
-    # WVR issuers can have long event tables between the stock-code header and
-    # closing balance. 12k covers those forms while remaining inside Part A.
-    following = text[code_match.end():code_match.end() + 12000]
+    following, position = listed_section(text, code)
     balance = re.search(r"Closing balance as at(?:\s*\([^)]*\))?\s+(\d{1,2}\s+[A-Za-z]+\s+\d{4})\s+([\d,]+)(?:\s+([\d,]+)\s+([\d,]+))?", following, re.I)
     if not balance:
         raise ValueError("next-day closing balance not found")
@@ -227,7 +289,7 @@ def parse_next_day(text: str, code: str) -> dict:
         total = ex_treasury = number(balance.group(2)); treasury = 0
     validate_shares(ex_treasury, treasury, total)
     return {"effective_date": datetime.strptime(balance.group(1), "%d %B %Y").date(),
-            "share_class": share_class_near(text, code_match.start()), "issued_shares": total,
+            "share_class": share_class_near(text, position), "issued_shares": total,
             "treasury_shares": treasury, "issued_shares_ex_treasury": ex_treasury}
 
 
@@ -249,20 +311,20 @@ def process(client: SupabaseRest, code: str, start: date, end: date, pause: floa
                   "source_url": item["source_url"], "parser_version": PARSER_VERSION}
         try:
             text = pdf_text(request_bytes(item["source_url"], timeout=90))
-            values = parse_monthly(text, code) if filing_type == "monthly_return" else parse_next_day(text, code)
+            balances = parse_capital(text, code, filing_type == "monthly_return")
             filing.update(parse_status="parsed", parse_error=None)
-            capital = {"stock_code": code, **values,
+            capital = [{"stock_code": code, **values,
                        "effective_date": values["effective_date"].isoformat(),
                        "source_type": "hkex_monthly_return" if filing_type == "monthly_return" else "hkex_next_day_disclosure",
                        "source_priority": 80 if filing_type == "monthly_return" else 100,
                        "source_url": item["source_url"], "document_id": item["document_id"],
-                       "release_at": item["release_at"].isoformat(), "parser_version": PARSER_VERSION}
+                       "release_at": item["release_at"].isoformat(), "parser_version": PARSER_VERSION} for values in balances]
             if dry_run:
                 print(json.dumps(capital, ensure_ascii=False, default=str))
             else:
                 client.upsert("hkex_share_capital_filings", [filing], "document_id")
-                client.upsert("hk_issued_shares_official", [capital], "stock_code,effective_date,share_class")
-            written += 1
+                client.upsert("hk_issued_shares_official", capital, "stock_code,effective_date,share_class")
+            written += len(capital)
         except LookupError as error:
             filing.update(parse_status="no_listed_class", parse_error=str(error)); failed += 1
             if not dry_run: client.upsert("hkex_share_capital_filings", [filing], "document_id")
