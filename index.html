@@ -6413,7 +6413,7 @@
       const change = row.shortChange5wPct === null || row.shortChange5wPct === undefined || row.shortChange5wPct === "" ? NaN : Number(row.shortChange5wPct);
       let changeText = "5周变化 --", changeClass = "";
       if (Number.isFinite(change)) {
-        const formatted = `${Math.abs(change).toFixed(2)}%`;
+        const formatted = `${change !== 0 && Math.abs(change) < 0.005 ? "&lt;0.005" : Math.abs(change).toFixed(2)}%`;
         if (change > 0) { changeText = `5周追空 ${formatted}`; changeClass = "increase"; }
         else if (change < 0) { changeText = `5周平仓 ${formatted}`; changeClass = "decrease"; }
         else changeText = "5周持平 0.00%";
@@ -6848,7 +6848,7 @@
       const canLoadDatabase = state.session?.access_token && state.session.access_token !== "local-demo";
       const selectedIndex = marketInsightRowIndex(stock);
       const metricsPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_market_insight_metrics_weekly?index_code=eq.${encodeURIComponent(selectedIndex.code)}&stock_code=eq.${encodeURIComponent(stockCode)}&select=week_date,bias_5w_pct,bias_30w_pct,bias_40w_pct,bias_50w_pct,percentile_5w_2y,percentile_30w_2y,percentile_40w_2y,percentile_50w_2y&order=week_date.asc&limit=2000`) : Promise.resolve([]);
-      const shortPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_short_positions_weekly?stock_code=eq.${encodeURIComponent(stockCode)}&select=report_date,short_shares,issued_shares,short_ratio_pct&order=report_date.asc&limit=2000`) : Promise.resolve([]);
+      const shortPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_short_positions_weekly?stock_code=eq.${encodeURIComponent(stockCode)}&ratio_quality=eq.official&select=report_date,short_shares,issued_shares,short_ratio_pct&order=report_date.asc&limit=2000`) : Promise.resolve([]);
       const connectPromise = canLoadDatabase ? supabaseRequest(`/rest/v1/hk_stock_connect_holdings_daily?stock_code=eq.${encodeURIComponent(stockCode)}&select=holding_date,total_holding_shares,issued_shares,holding_ratio_pct,source_reported_ratio_pct,completeness,ratio_quality&order=holding_date.asc&limit=2000`) : Promise.resolve([]);
       const [weeklyResult, metricsResult, shortResult, connectResult] = await Promise.allSettled([weeklyPromise, metricsPromise, shortPromise, connectPromise]);
       const persistedBiasHistory = {};
@@ -7039,7 +7039,7 @@
 
     function marketInsightSortHeader(label, key, sublabel = "") {
       const active = state.marketInsightSort.key === key;
-      const arrow = !active ? "↕" : key === "shortChange5w" ? (state.marketInsightSort.dir === "cover" ? "平仓↓" : "加空↓") : state.marketInsightSort.dir === "asc" ? "↑" : "↓";
+      const arrow = !active ? "↕" : key === "shortChange5w" ? (state.marketInsightSort.dir === "cover" ? "平仓↓" : "追空↓") : state.marketInsightSort.dir === "asc" ? "↑" : "↓";
       return `<button class="market-insight-sort ${active ? "active" : ""}" data-action="sortMarketInsight" data-sort-key="${key}" data-sort-arrow="${arrow}"><span>${escapeHtml(label)}${sublabel ? `<br><span class="stock-code">${escapeHtml(sublabel)}</span>` : ""}</span></button>`;
     }
 
@@ -7544,7 +7544,7 @@
           成交扩量 =（最近 N 个交易日换手率之和 ÷ 此前 N 个交易日换手率之和 − 1）× 100%。换手率按港股成交股数除以公司总股本计算，数据来自港交所及腾讯行情。前期合计为零或数据不足时显示 —。
           ${Object.values(state.marketTurnover?.byCode || {}).some(item => item.estimated10) ? "部分历史股本按可用股本估算，详情见数值提示。" : ""}
           5周超额收益 = 股票最近5个完整周度区间的累计涨跌幅 − 恒生指数同期累计涨跌幅。所有股票统一使用恒生指数；同期数据不足时显示 --。
-          空头持仓比例 = 证监会“合计须申报淡仓”股数 ÷ 报告日有效已发行股数。未披露或缺少历史股本时显示 --。
+          空头持仓比例 = 证监会合计须申报淡仓股数 ÷ 报告日该港股类别的已发行股数（扣除库存股）。近5周变动按两期占比之差排序，下降为平仓，上升为追空。缺少可比数据时显示 --。
           港股通比例优先使用港交所公布的日终合计持仓参考比例，缺失时按当日有效股本计算并标注“计算”。5 周变动按同一口径比较。
           数据源：<a href="${escapeHtml(snapshot.shortPositions?.sourceUrl || "https://www.sfc.hk/TC/Regulatory-functions/Market/Short-position-reporting/Aggregated-reportable-short-positions-of-specified-shares")}" target="_blank" rel="noopener">香港证监会</a>、<a href="${escapeHtml(snapshot.stockConnect?.sourceUrl || "https://www3.hkexnews.hk/sdw/search/mutualmarket.aspx?t=hk")}" target="_blank" rel="noopener">港交所</a>、腾讯/东方财富周线行情。
         </p>

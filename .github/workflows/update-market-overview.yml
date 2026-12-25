@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "scripts/update-market-overview.mjs"
+      - "scripts/short-position-ratios.mjs"
       - "scripts/refresh-market-shorts.py"
       - ".github/workflows/update-market-overview.yml"
   schedule:

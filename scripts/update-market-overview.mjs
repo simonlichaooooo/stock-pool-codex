@@ -1,3 +1,4 @@
+import { verifiedShortRatio, shortChange } from "./short-position-ratios.mjs";
 import fs from "node:fs/promises";
 import { refreshMarketInsightNames } from "./market-insight-names.mjs";
 
@@ -134,7 +135,7 @@ function metricTrend(dates, codes, signalAt) {
 const [weeklyRows, currentWeeklyRows, shortRows, connectRows, securities] = await Promise.all([
   fetchWeeklyRows("index_code,stock_code,week_date,bias_5w_pct,bias_speed_30w_pct", 760),
   fetchWeeklyRows(CURRENT_WEEKLY_FIELDS.join(","), 45),
-  fetchHistory("hk_short_positions_weekly", "select=stock_code,report_date,short_ratio_pct&short_ratio_pct=not.is.null", "report_date", 420),
+  fetchHistory("hk_short_positions_weekly", "select=stock_code,report_date,short_ratio_pct,ratio_quality,short_shares,issued_shares", "report_date", 420),
   fetchHistory("hk_stock_connect_holdings_daily", "select=stock_code,holding_date,total_holding_shares,holding_ratio_pct,source_reported_ratio_pct,ratio_quality&total_holding_shares=not.is.null&completeness=eq.official_aggregate", "holding_date", 420),
   fetchRows("market_securities", "select=stock_code,name_zh,name_en&order=stock_code.asc")
 ]);
@@ -211,18 +212,23 @@ if (!shortDate || shortDate < snapshot.shortPositions.asOf ||
   throw new Error(`SFC ratios not ready for ${process.env.SFC_EXPECTED_DATE || snapshot.shortPositions.asOf}`);
 }
 const shortReport = await fetchRows("hk_short_positions_weekly",
-  `select=stock_code,short_shares,short_value_hkd,issued_shares,ratio_quality,short_ratio_pct,source_url&report_date=eq.${shortDate}&order=stock_code.asc`);
+  `select=stock_code,report_date,short_shares,short_value_hkd,issued_shares,ratio_quality,short_ratio_pct,source_url&report_date=eq.${shortDate}&order=stock_code.asc`);
 const tracked = new Set(Object.values(snapshot.constituents.indexes).flatMap(index =>
   index.members.map(member => String(member.code).padStart(5, "0"))));
 const trackedReport = shortReport.filter(row => tracked.has(row.stock_code));
 const shortLatestByCode = new Map(shortRows.filter(row => row.report_date === shortDate).map(row => [row.stock_code, row]));
 const shortPrevious = comparisonRows(shortRows, "report_date", shortDate);
+const comparisonDate = shortPrevious.values().next().value?.report_date ?? null;
+const capitalStart = new Date(Date.parse(comparisonDate || shortDate) - 62 * DAY_MS).toISOString().slice(0,10);
+const classHistory = groupBy(await fetchRows("hk_issued_shares_official",
+  `select=stock_code,effective_date,source_priority,issued_shares_ex_treasury,share_class,parser_version&effective_date=gte.${capitalStart}&effective_date=lte.${shortDate}&order=stock_code.asc,effective_date.asc,source_priority.asc,share_class.asc`), "stock_code");
 const byCode = {};
 let validRatios = 0;
 for (const row of trackedReport) {
   const latest = shortLatestByCode.get(row.stock_code);
   const previous = shortPrevious.get(row.stock_code);
-  const ratio = number(row.short_ratio_pct);
+  const history = classHistory.get(row.stock_code) || [];
+  const ratio = verifiedShortRatio(row, history);
   const shares = number(row.short_shares);
   const issued = number(row.issued_shares);
   if (ratio !== null) {
@@ -232,18 +238,20 @@ for (const row of trackedReport) {
     }
     validRatios++;
   }
-  const prior = number(previous?.short_ratio_pct);
+  const prior = verifiedShortRatio(previous, history);
   const security = securityByCode.get(row.stock_code);
   byCode[displayCode(row.stock_code)] = {
     shares, valueHkd:number(row.short_value_hkd), name:security?.name_en || security?.name_zh || row.stock_code,
-    issuedShares:issued, quality:row.ratio_quality, ratio,
-    change5w:ratio !== null && prior !== null ? ratio - prior : null
+    issuedShares:ratio === null ? null : issued, quality:ratio === null ? "missing_denominator" : row.ratio_quality, ratio,
+    previousShares:prior === null ? null : previous.short_shares,
+    previousIssuedShares:prior === null ? null : previous.issued_shares,
+    change5w:shortChange(ratio, prior)
   };
 }
 if (trackedReport.length < 100 || validRatios < trackedReport.length * .8) {
   throw new Error(`Incomplete SFC ratios: ${validRatios}/${trackedReport.length} on ${shortDate}`);
 }
-snapshot.shortPositions = { asOf:shortDate, ratiosIncluded:true, sourceUrl:snapshot.shortPositions.sourceUrl,
+snapshot.shortPositions = { asOf:shortDate, comparisonDate, ratiosIncluded:true, sourceUrl:snapshot.shortPositions.sourceUrl,
   reportUrl:shortReport[0].source_url, byCode };
 console.log(`SFC ${shortDate}: ${validRatios}/${trackedReport.length} ratios, ${shortReport.length} reports`);
 const currentUniverseRows = [...latestWeeklyByIndexAndCode.values()].map((row) => {
@@ -289,7 +297,7 @@ weeklyRows.forEach((row) => {
 const weeklyDates = [...new Set(weeklyRows.map((row) => row.week_date))].sort();
 const shortDates = [...new Set(shortRows.map((row) => row.report_date))].sort();
 const connectDates = [...new Set(connectRows.map((row) => row.holding_date))].sort();
-const shortByCode = new Map([...groupBy(shortRows, "stock_code")].map(([code, rows]) => [code, new Map(rows.map((row) => [row.report_date, number(row.short_ratio_pct)]))]));
+const shortByCode = new Map([...groupBy(shortRows, "stock_code")].map(([code, rows]) => [code, new Map(rows.map((row) => [row.report_date, row.ratio_quality === "official" ? number(row.short_ratio_pct) : null]))]));
 const connectByCode = new Map([...groupBy(connectRows, "stock_code")].map(([code, rows]) => [code, new Map(rows.map((row) => [row.holding_date, number(row.total_holding_shares)]))]));
 
 function weekRowsForScope(scopeId, date) {

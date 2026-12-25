@@ -65,3 +65,27 @@ const rows = applyPersistedMarketInsightUniverse(state.marketInsightRows,old,"AL
 assert.deepEqual(rows.map(marketInsightShortRatio),[0,null,null]);
 assert.deepEqual(rows.map(r=>r.shortChange5wPct),[-1,null,null]);
 """], check=True)
+
+    def test_only_verified_as_of_ratios_rank_and_both_directions_sort(self):
+        html = (ROOT / "index.html").read_text()
+        source = html[html.index("function marketInsightSortValue("):html.index("function marketInsightSortHeader(")]
+        subprocess.run(["node","--input-type=module","-e",source+"""
+import assert from "node:assert/strict";
+import {verifiedShortRatio as ratio,shortChange} from "./scripts/short-position-ratios.mjs";
+const row={stock_code:"02476",report_date:"2026-12-18",short_shares:10,issued_shares:100,
+           ratio_quality:"official",short_ratio_pct:10};
+const cap={stock_code:"02476",effective_date:"2026-11-30",issued_shares_ex_treasury:100,source_priority:80};
+assert.equal(ratio(row,[cap,{...cap,effective_date:"2026-12-20",issued_shares_ex_treasury:150}]),10);
+assert.equal(ratio(row,[{...cap,effective_date:"2026-10-01"}]),null);
+assert.equal(ratio(row,[{...cap,issued_shares_ex_treasury:900}]),null);
+assert.equal(ratio(row,[cap,{...cap,issued_shares_ex_treasury:900}]),null);
+assert.equal(ratio({...row,ratio_quality:"licensed_vendor"},[cap]),null);
+assert.equal(ratio({...row,short_shares:0,short_ratio_pct:0},[cap]),0);
+assert.equal(shortChange(0.3,0.2),0.1);
+assert.equal(shortChange(0.1,null),null);
+const state={marketInsightSort:{key:"shortChange5w",dir:"cover"}};
+const rows=[null,1.9,-2,2,0,-2.1].map((shortChange5wPct,order)=>({shortChange5wPct,order}));
+assert.deepEqual(sortedMarketInsightRows(rows).map(r=>r.shortChange5wPct),[-2.1,-2,0,2,1.9,null]);
+state.marketInsightSort.dir="add";
+assert.deepEqual(sortedMarketInsightRows(rows).map(r=>r.shortChange5wPct),[2,1.9,0,-2.1,-2,null]);
+"""],cwd=ROOT,check=True)
