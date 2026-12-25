@@ -77,7 +77,7 @@ def replay(filing):
             row.update({k:filing[k] for k in ("stock_code","document_id","release_at","source_url")})
             row.update(source_type="hkex_" + filing["filing_type"], source_priority=80 if monthly else 100,
                        effective_date=row["effective_date"].isoformat(), parser_version=hkex["PARSER_VERSION"])
-            if row["effective_date"] > filing["document_id"][:4] + "-" + filing["document_id"][4:6] + "-" + filing["document_id"][6:8]:
+            if row["effective_date"].replace("-", "") > filing["document_id"][:8]:
                 return "future", []
         return "parsed", rows
     except ValueError as error:
@@ -91,18 +91,22 @@ def batches(rows, size):
         yield rows[start:start+size]
 
 
-def repair(client, history):
-    ids = candidates(history)
+def repair(client, history, headers_only=False):
+    ids = candidates(history) if not headers_only else {
+        r["document_id"] for group in history.values() for r in group
+        if r["share_class"] == "listed shares" and r["document_id"] >= "20261101"
+    }
     old = {r["document_id"]:r for group in history.values() for r in group}
     filings = {}
     for group in batches(sorted(ids), 80):
         for f in scan(client, "hkex_share_capital_filings", "*", "document_id",
                       document_id="in.(" + ",".join(group) + ")"):
             filings[f["document_id"]] = f
-    for f in scan(client, "hkex_share_capital_filings", "*", "document_id", release_at="gte.2026-11-01",
-                  parser_version="eq.hkex-share-capital-v1"):
-        if f["parse_status"] != "parsed" or f["document_id"] >= "20261201":
-            filings[f["document_id"]] = f
+    if not headers_only:
+        for f in scan(client, "hkex_share_capital_filings", "*", "document_id", release_at="gte.2026-11-01",
+                      parser_version="eq.hkex-share-capital-v1"):
+            if f["parse_status"] != "parsed" or f["document_id"] >= "20261201":
+                filings[f["document_id"]] = f
     work = [f for f in filings.values() if f["parser_version"] == "hkex-share-capital-v1"]
     print("::notice::Filings for review", len(work), flush=True)
     results, unresolved = Counter(), []
@@ -168,4 +172,12 @@ def priority(row):
 if __name__ == "__main__":
     client = hkex["SupabaseRest"]()
     APPLY = "--apply" in sys.argv
-    repair(client, capital_history(client))
+    narrow = "--headers-only" in sys.argv
+    if narrow:
+        pending = client.request("GET", "hk_issued_shares_official?select=stock_code&limit=1"
+                                 "&parser_version=eq.hkex-share-capital-v1&document_id=gte.20261101"
+                                 "&share_class=eq.listed%20shares")
+    else:
+        pending = True
+    if pending:
+        repair(client, capital_history(client), narrow)

@@ -98,6 +98,86 @@ class ParseOfficialShareCapitalTest(unittest.TestCase):
         self.assertEqual(row["issued_shares"], 3658873609)
         self.assertEqual(row["share_class"], "WVR ordinary shares")
 
+    def test_header_is_not_an_instrument_and_old_combined_disclosure_is_invalid(self):
+        body = """Share Capital Movement
+Stock code: 02359
+Class of shares
+Ordinary shares
+Type of shares
+Class A
+Stock code (if listed)
+--
+Listed on the exchange
+No
+Closing balance as at 30 November 2026 2,463,579,015 9,701,231 2,473,280,246"""
+        with self.assertRaises(LookupError):
+            MODULE.parse_capital(body, "02359", False)
+        with self.assertRaises(LookupError):
+            MODULE.parse_next_day("""Stock code (if listed) 01347 Description Shares listed on SEHK and SSE
+Closing balance as at 09 September 2026 1,928,494,794 0 1,928,494,794""", "01347")
+
+    def test_new_monthly_only_listed_class_ex_treasury(self):
+        body = """Monthly Confirmation on Movements in Securities
+Stock code: 02359
+Revised monthly balance of November 2026
+Class of shares
+Ordinary shares
+Type of shares
+Class H
+Stock code (if listed)
+02359
+Listed on the exchange
+Yes
+A. Authorised / Registered shares
+Closing balance 561,623,820 1 561,623,820
+B. Issued shares and / or treasury shares
+Stock code: 02359
+Closing balance 541,474,920 20,148,900 561,623,820
+Class of shares
+Ordinary shares
+Type of shares
+Class A
+Stock code (if listed)
+--
+Listed on the exchange
+No
+B. Issued shares and / or treasury shares
+Closing balance 2,463,579,015 9,701,231 2,473,280,246"""
+        row, = MODULE.parse_capital(body, "02359", True)
+        self.assertEqual(row["effective_date"].isoformat(), "2026-11-30")
+        self.assertEqual(row["issued_shares_ex_treasury"], 541474920)
+        self.assertIn("Class H", row["share_class"])
+
+    def test_new_movements_are_effective_on_event_day_even_across_pages(self):
+        rows = MODULE.parse_capital("""Share Capital Movement
+Stock code: 01347
+Stock code (if listed)
+01347
+Listed on the exchange
+Yes
+B. Issued shares and / or treasury shares
+25 November 2026
+Opening balance
+Closing balance as at 31 October 2026
+1,329,976,402 0 1,329,976,402
+Closing balance 1,329,978,402 0 1,329,978,402
+26 November 2026
+Share Capital Movement
+Stock code: 01347 and 81347
+Opening balance
+Closing balance as at 25 November 2026
+1,329,978,402 0 1,329,978,402
+Closing balance 1,329,979,402 0 1,329,979,402""", "01347", False)
+        self.assertEqual([(r["effective_date"].day,r["issued_shares"]) for r in rows],
+                         [(25,1329978402),(26,1329979402)])
+
+    def test_never_borrow_balance_from_adjacent_class(self):
+        with self.assertRaises(ValueError):
+            MODULE.parse_next_day("""Stock code (if listed) 02476
+2. Class of shares Ordinary shares Type of shares A Listed on the Exchange No
+Stock code (if listed) 300476
+Closing balance as at 25 November 2026 872,215,970 341,343 872,557,313""", "02476")
+
     def test_rejects_inconsistent_totals(self):
         text = """
         For the month ended: 31 July 2026

@@ -12,6 +12,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from html import unescape
 from pathlib import Path
@@ -140,6 +141,8 @@ def search_filings(hkex_stock_id: int, start: date, end: date) -> list[dict]:
         context = html[max(0, link.start() - 2000):link.start()]
         categories = re.findall(r'<div[^>]+class="headline"[^>]*>\s*([^<]+)', context, re.I)
         category = categories[-1].strip() if categories else ""
+        if re.search("Cancelled and Reissued", category, re.I):
+            continue
         if not re.search(r"Monthly Returns|Next Day Disclosure Returns", category + " " + title, re.I):
             continue
         timestamps = re.findall(r"(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2})", context)
@@ -179,7 +182,9 @@ def validate_shares(ex_treasury: int, treasury: int, total: int):
         raise ValueError(f"invalid share totals: {ex_treasury}+{treasury}!={total}")
 
 
-DATE_TEXT = r"\d{1,2}\s+[A-Za-z]+\s+\d{4}"
+# Headers like "Stock code: 00700 and 80700" are not movement dates.
+DATE_TEXT = (r"\b\d{1,2}\s+(?:January|February|March|April|May|June|July|August|"
+             r"September|October|November|December)\s+\d{4}\b")
 BALANCES = r"\s+([\d,]+)\s+([\d,]+)\s+([\d,]+)"
 MODERN_FORM = re.compile(r"Monthly Confirmation on Movements in Securities|Share Capital Movement\s*\n", re.I)
 
@@ -235,7 +240,7 @@ def modern_capital(text: str, code: str, monthly: bool) -> list[dict]:
         if opened.end() > closed.start() or (i and opened.start() < closing[i-1].end()):
             raise ValueError("misaligned movement dates")
         prior = closing[i-1].end() if i else 0
-        dates = re.findall(DATE_TEXT, section[prior:opened.start()])
+        dates = re.findall(DATE_TEXT, section[prior:opened.start()], re.I)
         if len(dates) != 1:
             raise ValueError("ambiguous date preceding opening balance")
         day = datetime.strptime(dates[0], "%d %B %Y").date()
@@ -312,6 +317,8 @@ def process(client: SupabaseRest, code: str, start: date, end: date, pause: floa
         try:
             text = pdf_text(request_bytes(item["source_url"], timeout=90))
             balances = parse_capital(text, code, filing_type == "monthly_return")
+            if any(r["effective_date"] > item["release_at"].date() for r in balances):
+                raise ValueError("balance after release date")
             filing.update(parse_status="parsed", parse_error=None)
             capital = [{"stock_code": code, **values,
                        "effective_date": values["effective_date"].isoformat(),
@@ -326,7 +333,7 @@ def process(client: SupabaseRest, code: str, start: date, end: date, pause: floa
                 client.upsert("hk_issued_shares_official", capital, "stock_code,effective_date,share_class")
             written += len(capital)
         except LookupError as error:
-            filing.update(parse_status="no_listed_class", parse_error=str(error)); failed += 1
+            filing.update(parse_status="no_listed_class", parse_error=str(error))
             if not dry_run: client.upsert("hkex_share_capital_filings", [filing], "document_id")
         except Exception as error:
             filing.update(parse_status="failed", parse_error=str(error)[:1000]); failed += 1
@@ -343,6 +350,7 @@ def main() -> int:
     parser.add_argument("--batch-start", type=int, default=0)
     parser.add_argument("--batch-size", type=int, default=50, help="0 processes all remaining stocks")
     parser.add_argument("--codes", help="comma-separated HK codes (testing/repair)")
+    parser.add_argument("--workers", type=int, choices=range(1, 6), default=1)
     parser.add_argument("--pause", type=float, default=0.4)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--refresh-only", action="store_true", help="only recalculate holding ratios for selected stocks")
@@ -364,14 +372,20 @@ def main() -> int:
             print(f"Ratios {offset + 1}-{offset + len(group)}/{len(codes)}: {result}", flush=True)
         return 0
     try:
-        for position, code in enumerate(codes, 1):
-            print(f"[{position}/{len(codes)}] {code}", flush=True)
-            try:
-                added, errors = process(client, code, start, end, args.pause, args.dry_run)
-                written += added; failed += errors
-            except Exception as error:
-                stock_failures += 1
-                print(f"WARN {code}: stock processing failed after retries: {error}", flush=True)
+        # Long serial sweeps used to time out before reaching high-numbered codes.
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            tasks = {pool.submit(process, client, code, start, end, args.pause, args.dry_run):code
+                     for code in dict.fromkeys(codes)}
+            for position, task in enumerate(as_completed(tasks), 1):
+                code = tasks[task]
+                print(f"[{position}/{len(tasks)}] {code}", flush=True)
+                try:
+                    added, errors = task.result()
+                    written += added
+                    failed += errors
+                except Exception as error:
+                    stock_failures += 1
+                    print(f"WARN {code}: stock processing failed after retries: {error}", flush=True)
         ratios = []
         if not args.dry_run:
             # Recalculate only this runner's stocks. Small groups keep each database

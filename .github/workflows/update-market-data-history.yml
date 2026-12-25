@@ -85,7 +85,7 @@ jobs:
         run: python scripts/market-data-ingest.py monthly-metrics
       - name: Run scheduled official HKEX share-capital update
         if: env.MARKET_DATA_SKIP != '1' && github.event_name == 'schedule' && github.event.schedule == '0 10 * * 5'
-        run: python scripts/hkex-share-capital.py --start "$(date -u -d '70 days ago' +%F)" --batch-size 0
+        run: python scripts/hkex-share-capital.py --start "$(date -u -d '70 days ago' +%F)" --batch-size 0 --workers 5
       - name: Run manual backfill
         if: env.MARKET_DATA_SKIP != '1' && github.event_name == 'workflow_dispatch'
         run: |

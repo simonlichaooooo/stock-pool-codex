@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/audit-short-capital.yml"
-      - "scripts/verify-short-history.py"
+      - "scripts/audit-short-capital.py"
   workflow_dispatch:
     inputs:
       repair:
@@ -31,7 +31,14 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            python scripts/audit-short-capital.py --headers-only --apply
+            exit 0
+          fi
           if [ "${{ inputs.repair }}" = "true" ]; then
             python scripts/audit-short-capital.py --apply
+          else
+            python scripts/verify-short-history.py
+            exit 0
           fi
           python scripts/verify-short-history.py --fill
