@@ -4,8 +4,13 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/audit-short-capital.yml"
-      - "scripts/audit-short-capital.py"
+      - "scripts/verify-short-history.py"
   workflow_dispatch:
+    inputs:
+      repair:
+        description: Reprocess confirmed HKEX filing discrepancies
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -25,4 +30,8 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-        run: python scripts/audit-short-capital.py --apply
+        run: |
+          if [ "${{ inputs.repair }}" = "true" ]; then
+            python scripts/audit-short-capital.py --apply
+          fi
+          python scripts/verify-short-history.py --fill
