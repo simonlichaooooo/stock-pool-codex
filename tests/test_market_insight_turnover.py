@@ -1,0 +1,78 @@
+import json
+import subprocess
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+from scripts import market_turnover as mt
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class TurnoverTests(unittest.TestCase):
+    def test_low_turnover_no_intermediate_rounding(self):
+        rows = [mt.observation(n, 300000000000, "quote") for n in (2, 2, 2, 3, 3, 3)]
+        self.assertEqual(rows[0][2], "0.0000000006666667")
+        self.assertEqual(mt.expansion(rows, 3), 50)
+        self.assertEqual(mt.expansion(rows * 2, 3), 50)
+        self.assertAlmostEqual(mt.expansion(rows[::-1], 3), -100 / 3)
+        self.assertIsNone(mt.expansion(rows[:-1], 3))
+        self.assertIsNone(mt.expansion([None] + rows[1:], 3))
+        self.assertEqual(mt.observation(1, Decimal("100.01"), "quote")[1], "100.01")
+
+    def test_daily_capital_and_zero_base(self):
+        a, b, z = [mt.observation(n, cap, "quote") for n, cap in ((1, 300), (1, 200), (0, 1))]
+        self.assertEqual(mt.expansion([a]*10 + [b]*10, 10), 50)
+        self.assertEqual(mt.expansion([a,b,z,b,z,a], 3), 0)
+        self.assertEqual(mt.expansion([a]*3 + [z]*3, 3), -100)
+        self.assertIsNone(mt.expansion([z]*3 + [a]*3, 3))
+
+    def test_matched_capital_only(self):
+        quote = [""] * 71
+        quote[2], quote[30], quote[69], quote[70] = "00001", "2026/12/24 12:00:00", "1000", "500"
+        self.assertFalse(mt.valid_quote(quote, "00001", "2026-12-28"))
+        self.assertTrue(mt.valid_quote(quote, "00001", "2026-12-24"))
+        filings = {"2026-11-30": 500, "2026-12-15": 1000}
+        args = ("00001", "2026-12-02", "2026-12-24", quote, filings)
+        self.assertEqual(mt.capital_for(*args), (1000, "estimated"))
+        quote[70] = "1000"
+        self.assertEqual(mt.capital_for(*args), (500, "filing"))
+        self.assertEqual(mt.capital_for("00001", "2026-12-24", "2026-12-24", quote, filings), (1000, "quote"))
+
+    def test_published_history_matches_windows(self):
+        history = json.loads(mt.HISTORY.read_text())
+        snapshot = json.loads(mt.SUMMARY.read_text())
+        days = sorted(history)
+        self.assertEqual(len(days), 20)
+        self.assertEqual(snapshot["asOf"], days[-1])
+        self.assertEqual(snapshot["days"], days)
+        for code, row in snapshot["byCode"].items():
+            if code == "02915" and code not in history[days[-1]]:
+                code = "02670"
+            rows = [history[d].get(code) for d in days]
+            self.assertIsNotNone(rows[-1])
+            for n in (3, 10):
+                self.assertEqual(row["d" + str(n)], mt.expansion(rows, n))
+
+    def test_sort_filter_and_stars(self):
+        html = (ROOT / "index.html").read_text()
+        block = html[html.index("function marketInsightSortValue("):html.index("function marketInsightExcessCell(")]
+        script = """
+const assert = require("node:assert/strict");
+const state = {marketInsightSort:{},marketTurnover:{asOf:"2026-12-24"}};
+const escapeHtml = x => x;
+""" + block + """
+const rows = [[50,-10],[0,20],[-1,null],[null,0],[0.0001,1]].map(([d3,d10],order)=>({order,turnover:{d3,d10}}));
+for(const [key,desc,asc] of [['d3',[0,4,1,2,3],[2,1,4,0,3]],['d10',[1,4,3,0,2],[0,3,4,1,2]]]){
+  for(const [dir,want] of [['asc',asc],['desc',desc]]){
+    state.marketInsightSort={key,dir};
+    assert.deepEqual(sortedMarketInsightRows(rows).map(r=>r.order),want);
+  }
+}
+assert.match(marketTurnoverCell(rows[0],3),/\\+50.00%/);
+assert.match(marketTurnoverCell(rows[0],10),/-10.00%/);
+assert.equal(marketInsightRating(rows[4]).score,0);
+assert.deepEqual(rows.filter(r=>marketInsightRating(r).rules.slice(7).every(Boolean)),[rows[4]]);
+assert.deepEqual(MARKET_INSIGHT_RATING_RULES.slice(7).map(r=>r.label),["3日成交扩量","10日成交扩量"]);
+"""
+        subprocess.run(["node", "-e", script], check=True)

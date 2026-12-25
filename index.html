@@ -4343,7 +4343,7 @@
       .market-insight-table .stock-name { max-width:146px; }
     }
     .market-insight-table .stock-code { display:flex; align-items:center; gap:6px; white-space:nowrap; }
-    .market-insight-metric { min-width:132px; font-variant-numeric:tabular-nums; }
+    .market-insight-metric { min-width:112px; font-variant-numeric:tabular-nums; }
     .market-insight-excess > span { display:inline-flex; align-items:center; white-space:nowrap; }
     .market-insight-excess > small { display:block; margin-top:3px; color:var(--muted); font-size:9px; font-weight:400; line-height:1.3; }
     .market-insight-metric span { display:block; }
@@ -4391,7 +4391,7 @@
     .market-insight-sort::after { content:"↕"; color:var(--muted); font-size:10px; }
     .market-insight-sort.active::after { content:attr(data-sort-arrow); color:var(--brand-strong); }
     .market-insight-table th.sticky-col .market-insight-sort { justify-content:flex-start; }
-    .market-insight-dual-sort { display:grid; gap:3px; min-width:118px; }
+    .market-insight-dual-sort { display:grid; gap:3px; min-width:96px; }
     .market-insight-dual-sort .market-insight-sort { min-height:18px; font-size:12px; line-height:1.2; }
     .market-insight-dual-sort .market-insight-sort + .market-insight-sort { color:var(--muted); font-size:10.5px; font-weight:600; }
     .market-insight-dual-sort .market-insight-sort.active { color:var(--brand-strong); font-weight:750; }
@@ -4465,7 +4465,7 @@
     .market-insight-rating-score-row { width:100%; box-sizing:border-box; gap:8px; padding-right:154px; }
     .market-insight-rating-filters { display:flex; justify-content:flex-start; gap:6px; flex-wrap:wrap; }
     .market-insight-rule-filter-row { width:100%; max-width:100%; overflow-x:auto; padding-bottom:2px; scrollbar-width:thin; }
-    .market-insight-rule-filter-row .market-insight-rating-filters { flex-wrap:nowrap; }
+    .market-insight-rule-filter-row .market-insight-rating-filters { flex-wrap:wrap; }
     .market-insight-rule-filter-row button { flex:0 0 auto; white-space:nowrap; }
     .market-insight-filter-tree { display:grid; gap:3px; margin:5px 0 0 7px; padding:8px 10px 9px; border:1px solid color-mix(in srgb,var(--brand) 13%,var(--line)); border-radius:7px; background:linear-gradient(145deg,color-mix(in srgb,var(--brand-soft) 20%,rgba(255,255,255,.68)),color-mix(in srgb,var(--panel) 88%,transparent)); box-shadow:inset 0 1px 0 rgba(255,255,255,.78); color:var(--muted); font-size:10.5px; line-height:1.35; }
     .market-insight-filter-tree::before { content:"筛选路径"; margin:0 0 2px 2px; color:color-mix(in srgb,var(--muted) 78%,var(--brand-strong)); font-size:9px; font-weight:650; letter-spacing:1.1px; }
@@ -5044,6 +5044,9 @@
       marketInsightIndexId: "all",
       marketInsightRows: marketInsightConstituents("all", null),
       marketInsightSnapshot: null,
+      marketTurnover: null,
+      marketTurnoverCheckedAt: 0,
+      marketTurnoverError: "",
       marketInsightLoading: false,
       marketInsightLoaded: false,
       marketInsightError: "",
@@ -6994,6 +6997,7 @@
     function marketInsightSortValue(row, key) {
       const numeric = (value) => value === null || value === undefined || value === "" ? NaN : Number(value);
       if (key === "excess5w") return numeric(row.excess5w);
+      if (key === "d3" || key === "d10") return numeric(row.turnover?.[key]);
       if (["ma5", "ma30", "ma40", "ma50"].includes(key)) return numeric(row.biasMetrics?.[key]?.bias);
       if (["p5", "p30", "p40", "p50"].includes(key)) return numeric(row.biasMetrics?.[`ma${key.slice(1)}`]?.percentile);
       if (["v5", "v30", "v40", "v50"].includes(key)) return numeric(row.biasMetrics?.[`ma${key.slice(1)}`]?.speed);
@@ -7058,7 +7062,9 @@
         shortChange5w < 0,
         connectChange5w > 0,
         shortChange5w > 0,
-        connectChange5w < 0
+        connectChange5w < 0,
+        number(row.turnover?.d3) > 0,
+        number(row.turnover?.d10) > 0
       ];
       return { rules, score:rules.slice(0, 5).filter(Boolean).length };
     }
@@ -7070,8 +7076,22 @@
       { label:"空头平仓", title:"5周空头平仓" },
       { label:"港股通增持", title:"5周港股通持仓增加" },
       { label:"空头加空", title:"近5周空头仓位增长", icon:"↘", inverse:true },
-      { label:"港股通减持", title:"近5周港股通仓位减少", icon:"↘", inverse:true }
+      { label:"港股通减持", title:"近5周港股通仓位减少", icon:"↘", inverse:true },
+      { label:"3日成交扩量", title:"最近3个交易日换手率之和大于此前3个交易日", icon:"↗" },
+      { label:"10日成交扩量", title:"最近10个交易日换手率之和大于此前10个交易日", icon:"↗" }
     ];
+
+    function marketTurnoverCell(row, days) {
+      const value = row.turnover?.["d" + days];
+      const valid = Number.isFinite(value);
+      const cls = value > 0 ? "gain" : value < 0 ? "loss" : "";
+      const text = valid ? (value > 0 ? "+" : "") + value.toFixed(2) + "%" : "—";
+      const explanation = valid ? "最近" + days + "日换手率之和相对前" + days + "日的增幅"
+        : !row.turnover || row.turnover["missing" + days] ? "交易数据不足" : "前期换手率合计为零";
+      const estimate = row.turnover?.["estimated" + days] ? "，部分历史股本为估算值" : "";
+      const title = explanation + estimate + " · 截至 " + (state.marketTurnover?.asOf || "--");
+      return `<td data-label="${days}日成交扩量" class="num ${cls}" title="${escapeHtml(title)}"><span>${text}</span></td>`;
+    }
 
     function marketInsightExcessCell(value, star = false, metricWeekDate = null) {
       const excess = value === null || value === undefined || value === "" ? NaN : Number(value);
@@ -7395,7 +7415,9 @@
     function renderMarketInsightView() {
       const index = marketInsightIndexMeta(MARKET_INSIGHT_INDEXES.find((item) => item.id === state.marketInsightIndexId) || MARKET_INSIGHT_INDEXES[0]);
       const snapshot = state.marketInsightSnapshot || {};
-      const rows = state.marketInsightRows || [];
+      const rows = (state.marketInsightRows || []).map(row => ({
+        ...row, turnover:state.marketTurnover?.byCode?.[String(row.rawCode).padStart(5, "0")]
+      }));
       const ratings = new Map(rows.map((row) => [row.id, marketInsightRating(row)]));
       const query = state.marketInsightSearch.trim().toLowerCase();
       const globalMatches = marketInsightGlobalSearch(query);
@@ -7467,6 +7489,8 @@
               <thead><tr>
                 <th class="sticky-col">${marketInsightSortHeader("股票名称", "rating")}</th>
                 <th class="num">${marketInsightSortHeader("5周超额收益", "excess5w")}</th>
+                <th class="num">${marketInsightSortHeader("3日成交扩量", "d3")}</th>
+                <th class="num">${marketInsightSortHeader("10日成交扩量", "d10")}</th>
                 <th class="num">${marketInsightBiasSortHeader(5)}</th>
                 <th class="num">${marketInsightBiasSortHeader(30)}</th>
                 <th class="num">${marketInsightBiasSortHeader(40)}</th>
@@ -7482,6 +7506,8 @@
                 return `<tr data-market-insight-code="${escapeHtml(row.rawCode)}">
                   <td data-label="股票名称" class="sticky-col"><div class="stock-name" title="${escapeHtml(marketInsightNameTitle(row))}">${escapeHtml(row.name)}</div><div class="stock-code">${escapeHtml(row.code)}${rating.score ? `<span class="market-insight-rating-badge" title="${rating.score}星"><span class="rating-score" aria-label="${rating.score}星">${"★".repeat(rating.score)}</span></span>` : ""}</div></td>
                   ${marketInsightExcessCell(row.excess5w, rating.rules[0], row.metricWeekDate)}
+                  ${marketTurnoverCell(row, 3)}
+                  ${marketTurnoverCell(row, 10)}
                   ${marketInsightMetricCell(row.biasMetrics?.ma5, 5, rating.rules[1], "5周乖离率为正")}
                   ${marketInsightMetricCell(row.biasMetrics?.ma30, 30, Number(row.biasMetrics?.ma30?.bias) > 0, "30周乖离率为正")}
                   ${marketInsightMetricCell(row.biasMetrics?.ma40, 40, Number(row.biasMetrics?.ma40?.bias) > 0, "40周乖离率为正")}
@@ -7498,6 +7524,8 @@
         <div class="market-insight-meta market-insight-meta-bottom">
           <span><strong>${escapeHtml(index.name)}</strong> · ${rows.length} 只${["watchlist", "stockconnect"].includes(index.id) ? "股票" : "成分股"}</span>
           <span>${index.id === "watchlist" ? "列表类型" : index.id === "stockconnect" ? "持仓日期" : "成分生效日"}：<strong>${escapeHtml(index.constituentAsOf)}</strong></span>
+          <span>成交扩量：<strong>${escapeHtml(state.marketTurnover?.asOf || "--")}</strong></span>
+          ${state.marketTurnoverError ? `<span class="loss">${escapeHtml(state.marketTurnoverError)}</span>` : ""}
           <span>空仓报告：<strong>${escapeHtml(shortAsOf)}</strong></span>
           <span>港股通持仓：<strong>${escapeHtml(connectAsOf)}</strong></span>
           ${state.marketInsightLoading ? `<span class="market-insight-loading">正在读取市场数据</span>` : ""}
@@ -7505,6 +7533,8 @@
         </div>
         <p class="market-insight-note">
           ${index.id === "all" ? "全部视图合并港股通与四个指数范围并按股票代码去重，默认按最新市值降序排列。" : index.id === "watchlist" ? "自选视图汇总列表中手动加入的股票，默认按最新市值降序排列；再次点击“✓已加”可移出。" : index.id === "stockconnect" ? "港股通视图按港交所最新一期中国结算官方合计持仓名单收录，默认按最新市值降序排列。" : "列表默认按指数权重降序排列；公开成分接口未提供完整权重时，保留官方成分名单顺序。恒生科技权重采用2026年6月8日生效的恒指公司检讨结果。"}
+          成交扩量 =（最近 N 个交易日换手率之和 ÷ 此前 N 个交易日换手率之和 − 1）× 100%。换手率按港股成交股数除以公司总股本计算，数据来自港交所及腾讯行情。前期合计为零或数据不足时显示 —。
+          ${Object.values(state.marketTurnover?.byCode || {}).some(item => item.estimated10) ? "部分历史股本按可用股本估算，详情见数值提示。" : ""}
           5周超额收益 = 股票最近5个完整周度区间的累计涨跌幅 − 恒生指数同期累计涨跌幅。所有股票统一使用恒生指数；同期数据不足时显示 --。
           空头持仓比例 = 证监会“合计须申报淡仓”股数 ÷ 报告日有效已发行股数。未披露或缺少历史股本时显示 --。
           港股通比例优先使用港交所公布的日终合计持仓参考比例，缺失时按当日有效股本计算并标注“计算”。5 周变动按同一口径比较。
@@ -7548,8 +7578,36 @@
       }
     }
 
+    let turnoverRequest = null;
+    async function loadMarketTurnover(force = false) {
+      if (!force && Date.now() - state.marketTurnoverCheckedAt < 15 * 60 * 1000) return;
+      if (turnoverRequest) return turnoverRequest;
+      turnoverRequest = (async () => {
+        try {
+          const response = await fetchWithTimeout(`data/market-turnover.json?v=${Date.now()}`, 10000);
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const data = await response.json();
+          if (!data.byCode || !data.asOf || data.asOf < (state.marketTurnover?.asOf || "")) throw new Error("Invalid turnover date");
+          state.marketTurnover = data;
+          state.marketTurnoverCheckedAt = Date.now();
+          state.marketTurnoverError = "";
+        } catch (error) {
+          state.marketTurnoverError = "成交扩量加载失败，请刷新重试";
+        } finally {
+          turnoverRequest = null;
+          if (state.mainView === "marketInsight" && !state.marketInsightCustomFilterModal) render();
+        }
+      })();
+      return turnoverRequest;
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && state.mainView === "marketInsight") loadMarketTurnover();
+    });
+
     async function refreshMarketInsight({ force = false } = {}) {
       if (state.marketInsightLoading) return;
+      loadMarketTurnover(force);
       const indexId = state.marketInsightIndexId;
       if (state.marketInsightCustomActiveIds.length) invalidateMarketInsightCustomMetrics();
       if (state.marketInsightCache[indexId]?.length && !force) {
