@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { refreshMarketInsightNames } from "./market-insight-names.mjs";
 
 const DATA_FILE = new URL("../data/market-insights.json", import.meta.url);
 const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
@@ -386,6 +387,7 @@ for (const scopeId of ["all", "stockconnect", "hstech", "hsli", "hsmi", "hssi"])
 if (scopes.all.metrics.short.asOf !== shortDate) {
   throw new Error(`SFC trend does not cover ${shortDate}`);
 }
+await refreshMarketInsightNames(snapshot);
 snapshot.marketOverview = { generatedAt:new Date().toISOString(), scopes };
 snapshot.generatedAt = new Date().toISOString();
 await fs.writeFile(DATA_FILE, `${JSON.stringify(snapshot, null, 2)}\n`);

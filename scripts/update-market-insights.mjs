@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { refreshMarketInsightNames } from "./market-insight-names.mjs";
 
 const DATA_FILE = new URL("../data/market-insights.json", import.meta.url);
 const HSI_CONSTITUENT_SOURCES = [
@@ -70,6 +71,7 @@ async function updateConstituents(next) {
 const next = structuredClone(current);
 await updateConstituents(next);
 
+await refreshMarketInsightNames(next);
 const comparableCurrent = { ...current, generatedAt: undefined };
 const comparableNext = { ...next, generatedAt: undefined };
 if (JSON.stringify(comparableCurrent) === JSON.stringify(comparableNext)) {
