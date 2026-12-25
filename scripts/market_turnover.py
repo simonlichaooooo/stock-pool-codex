@@ -16,6 +16,8 @@ DATA = Path(__file__).resolve().parents[1] / "data"
 HISTORY = DATA / "market-turnover-history.json"
 SUMMARY = DATA / "market-turnover.json"
 HK = timezone(timedelta(hours=8))
+WINDOWS = (3, 5, 10, 30)
+HISTORY_DAYS = 2 * max(WINDOWS)
 KLINE = "https://web.ifzq.gtimg.cn/appstock/app/kline/kline?param=hk"
 QUOTES = "https://qt.gtimg.cn/q="
 REPORT = "https://www.hkex.com.hk/eng/stat/smstat/dayquot/d{}e.htm"
@@ -34,14 +36,14 @@ def download(url, limit=None, headers=None):
 
 
 def candles(symbol):
-    payload = json.loads(download(KLINE + symbol + ",day,,,40"))
+    payload = json.loads(download(KLINE + symbol + f",day,,,{HISTORY_DAYS + 20}"))
     return payload["data"]["hk" + symbol]["day"]
 
 
 def trading_days(now):
     cutoff = now.date() - timedelta(days=int(now.hour < 17))
-    days = sorted({date.fromisoformat(x[0]) for x in candles("HSI") if x[0] <= cutoff.isoformat()})[-20:]
-    if len(days) != 20 or (cutoff - days[-1]).days > 6:
+    days = sorted({date.fromisoformat(x[0]) for x in candles("HSI") if x[0] <= cutoff.isoformat()})[-HISTORY_DAYS:]
+    if len(days) != HISTORY_DAYS or (cutoff - days[-1]).days > 6:
         raise ValueError("Missing or stale HSI calendar")
     # A second calendar catches a delayed index feed even if quotes also lag.
     if os.getenv("GITHUB_ACTIONS"):
@@ -140,13 +142,18 @@ def capital_for(code, day, latest, quote, filings):
     if day == latest:
         return total, "quote"
     # Macau Legend's temporary counter opened after a 10:1 consolidation.
-    if code == "02994" and "2026-11-27" <= day < "2026-12-22" and total == 93017806:
+    if code == "02994" and "2026-09-30" <= day < "2026-12-22" and total == 93017806:
         return 930178068, "pre-consolidation"
     if total == Decimal(quote[70] or 0) and filings:
         effective = max((d for d in filings if d <= day), default=None)
         if effective and filings[effective] > 0 and (filings[effective] == total or
                 any(d > effective and shares == total for d, shares in filings.items())):
             return filings[effective], "filing"
+    # Align pre-split trading volumes with capital in the same share units.
+    if code == "01440" and day < "2026-11-23" <= latest:
+        return total / 4, "estimated"
+    if code == "02723" and day < "2026-10-16" <= latest:
+        return total / 10, "estimated"
     # Bootstrap only. Keep the first estimate stable until a filing confirms it.
     return total, "estimated"
 
@@ -187,18 +194,19 @@ def build(days, mapping, old, prices, reports, filings, fallback):
                 volume = int(Decimal(quote[6]))
             if volume is None:
                 if extra is None:
-                    extra = fallback(code)
+                    extra = fallback(key)
                 volume = extra.get(day)
             if volume is not None:
                 history[day][code] = observation(volume, capital, source)
     for display, code in sorted(mapping.items()):
         rows = [history[d].get(code) for d in days]
-        summary["byCode"][display] = {
-            "d3": expansion(rows, 3), "d10": expansion(rows, 10),
-            "estimated3": any(row and row[3] == "estimated" for row in rows[-6:]),
-            "estimated10": any(row and row[3] == "estimated" for row in rows),
-            "missing3": rows[-6:].count(None), "missing10": rows.count(None)
-        }
+        metrics = {}
+        for n in WINDOWS:
+            window = rows[-2*n:]
+            metrics[f"d{n}"] = expansion(window, n)
+            metrics[f"estimated{n}"] = any(row and row[3] == "estimated" for row in window)
+            metrics[f"missing{n}"] = 2*n - len(window) + window.count(None)
+        summary["byCode"][display] = metrics
     return history, summary
 
 
@@ -214,8 +222,8 @@ def save(history, summary):
     for path, data in [(HISTORY, history), (SUMMARY, summary)]:
         path.write_text(json.dumps(data, separators=(",", ":"), sort_keys=True) + "\n")
     rows = summary["byCode"]
-    print(summary["asOf"], len(rows), "codes", *(f"{k}: {sum(r[k] is not None for r in rows.values())}" for k in ("d3","d10")))
-    gaps = [c for c, row in rows.items() if row["missing10"]]
+    print(summary["asOf"], len(rows), "codes", *(f"d{n}: {sum(r[f'd{n}'] is not None for r in rows.values())}" for n in WINDOWS))
+    gaps = [c for c, row in rows.items() if row[f"missing{max(WINDOWS)}"]]
     if gaps:
         print("::warning::Incomplete turnover history: " + ",".join(gaps))
     if len(history[summary["asOf"]]) < len(set(universe().values())):

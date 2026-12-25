@@ -43,7 +43,7 @@ class TurnoverTests(unittest.TestCase):
         history = json.loads(mt.HISTORY.read_text())
         snapshot = json.loads(mt.SUMMARY.read_text())
         days = sorted(history)
-        self.assertEqual(len(days), 20)
+        self.assertEqual(len(days), 60)
         self.assertEqual(snapshot["asOf"], days[-1])
         self.assertEqual(snapshot["days"], days)
         for code, row in snapshot["byCode"].items():
@@ -51,8 +51,71 @@ class TurnoverTests(unittest.TestCase):
                 code = "02670"
             rows = [history[d].get(code) for d in days]
             self.assertIsNotNone(rows[-1])
-            for n in (3, 10):
+            for n in (3, 5, 10, 30):
                 self.assertEqual(row["d" + str(n)], mt.expansion(rows, n))
+                window = rows[-2*n:]
+                self.assertEqual(row[f"missing{n}"], window.count(None))
+                self.assertEqual(row[f"estimated{n}"], any(r and r[3] == "estimated" for r in window))
+
+    def test_custom_turnover_filters(self):
+        html = (ROOT / "index.html").read_text()
+        block = html[html.index("const MARKET_INSIGHT_CUSTOM_METRICS"):html.index("const MARKET_OVERVIEW_METRIC_ORDER")]
+        script = """
+const assert = require("node:assert/strict");
+const MARKET_INSIGHT_BASE_INDEXES = [{id:"large",code:"HSLI"}];
+const state = {marketInsightCustomRequestId:0, marketInsightCustomActiveIds:["a"],
+  marketInsightRows:["1","2","3"].map(rawCode=>({rawCode,primaryIndexId:"large"}))};
+const render = () => {};
+""" + block + """
+const up={metric:"turnoverExpansion",span:"d5",value:"10",operator:"gt"};
+const down={metric:"turnoverContraction",span:"d30",value:"20",operator:"lt"};
+const bias={metric:"bias",span:"30",value:"0",operator:"gt"};
+const conditions=[up,down];
+state.marketInsightCustomFilters=[{id:"a",conditions}];
+for(const cond of conditions){
+  assert.equal(marketInsightCustomDefaultSpan(cond.metric),"d3");
+  assert.deepEqual(marketInsightCustomSpanOptions(cond).map(o=>o[1]),["3日","5日","10日","30日"]);
+  assert.ok(marketInsightCustomValidationError("test",[{...cond,value:"-1"}]));
+  assert.ok(marketInsightCustomValidationError("test",[{...cond,span:"5w"}]));
+  for(const span of ["d3","d5","d10","d30"]){
+    const c={...cond,span};
+    assert.equal(normalizeMarketInsightCustomCondition(c).span,span);
+    const matches=x=>evaluateMarketInsightCustomConditions({turnover:{[span]:x}},[c]).matches;
+    assert.equal(matches(cond===up?15:-15),true);
+    for(const v of [null,undefined,0,cond===up?-15:15,cond===up?10:-20]) assert.equal(matches(v),false);
+  }
+}
+const saved=normalizeMarketInsightCustomFilterRow({id:"a",name:"test",conditions});
+assert.equal(marketInsightCustomFilterSummary(saved),"5日扩量 > 10% 且 30日缩量 < 20%");
+assert.ok(evaluateMarketInsightCustomConditions({turnover:{d30:-20}},[{...down,operator:"eq"}]).matches);
+let requests=0;
+async function supabaseRequest(path,options){
+  requests++;
+  assert.deepEqual(JSON.parse(options.body).p_conditions,[bias]);
+  return ["00001","00002","00003"].map(stock_code=>({stock_code,index_code:"HSLI",
+    matches:stock_code==="00001",missing_condition_count:stock_code==="00003"?1:0}));
+}
+(async()=>{
+  await loadMarketInsightCustomMetrics();
+  assert.equal(requests,0);
+  const snapshots=[{d5:11,d30:-18},{d5:50,d30:-10},{d5:null,d30:null}];
+  const run=()=>{
+    const {turnoverConditions,storedConditions}=activeMarketInsightConditions();
+    const rows=state.marketInsightRows.map((r,i)=>({...r,turnover:snapshots[i]}));
+    const result=filterMarketInsightCustomRows(rows,turnoverConditions,storedConditions.length>0);
+    assert.equal(result.customMissingRows,1);
+    return result.filteredRows.map(r=>r.rawCode);
+  };
+  assert.deepEqual(run(),["1","2"]);
+  conditions.push(bias);
+  await loadMarketInsightCustomMetrics();
+  assert.equal(requests,1);
+  assert.deepEqual(run(),["1"]);
+  snapshots[0].d30=18;
+  assert.deepEqual(run(),[]);
+})().catch(e=>{console.error(e);process.exitCode=1});
+"""
+        subprocess.run(["node", "-e", script], check=True)
 
     def test_sort_filter_and_stars(self):
         html = (ROOT / "index.html").read_text()

@@ -49,7 +49,7 @@ jobs:
             if [ "$attempt" = 3 ]; then exit 1; fi
             sleep 45
           done
-      - name: Publish daily history and both windows together
+      - name: Publish daily history and all turnover windows together
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

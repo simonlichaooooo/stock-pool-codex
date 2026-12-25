@@ -3331,10 +3331,6 @@
     .market-insight-rating-filters button { min-height:27px; }
     .market-insight-custom-filter-row { min-height:34px; margin-top:4px; padding-top:6px; }
 
-    .market-insight-table th { padding-top:6px; padding-bottom:6px; }
-    .market-insight-dual-sort { gap:1px; }
-    .market-insight-dual-sort .market-insight-sort { min-height:15px; font-size:11.5px; line-height:1.1; }
-    .market-insight-dual-sort .market-insight-sort + .market-insight-sort { min-height:13px; font-size:9.5px; line-height:1; }
     .market-insight-pagination { padding:7px 12px; }
     .market-insight-meta.market-insight-meta-bottom { margin-top:7px; padding:6px 10px; }
     .market-insight-note { margin-top:7px; }
@@ -4335,15 +4331,15 @@
     .market-insight-meta.market-insight-meta-bottom { margin-top:10px; margin-bottom:0; }
     .market-insight-table .table-scroll { max-height:calc(100vh - 140px); }
     .market-insight-table table { min-width:1320px; }
-    .market-insight-table th { white-space:nowrap; }
+    .market-insight-table th { white-space:nowrap; vertical-align:top; padding-block:7px; font-size:12px; line-height:17px; }
     .market-insight-table th, .market-insight-table th * { text-decoration:none !important; }
     .market-insight-table .stock-name { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     @media (min-width:761px) {
       .market-insight-table .sticky-col { width:170px; min-width:170px; max-width:170px; }
       .market-insight-table .stock-name { max-width:146px; }
       .market-insight-table .turnover-col { width:80px; padding-inline:5px; }
-      .market-insight-table .turnover-col .market-insight-sort { gap:3px; line-height:1.25; text-align:center; }
-      .market-insight-table .turnover-col .stock-code { display:inline; font-size:11px; font-weight:600; }
+      .market-insight-table .turnover-col .market-insight-sort { gap:3px; text-align:right; }
+      .market-insight-table .turnover-period { display:block; color:var(--muted); }
     }
     .market-insight-table .stock-code { display:flex; align-items:center; gap:6px; white-space:nowrap; }
     .market-insight-metric { min-width:112px; font-variant-numeric:tabular-nums; }
@@ -4390,13 +4386,12 @@
     .market-insight-sort,
     .market-insight-sort:hover,
     .market-insight-sort:focus,
-    .market-insight-sort:active { display:inline-flex; align-items:center; justify-content:flex-end; gap:5px; width:100%; padding:0; border:0 !important; border-radius:0; outline:0; box-shadow:none !important; background:transparent !important; color:inherit; font:inherit; font-weight:inherit; white-space:nowrap; text-decoration:none !important; cursor:pointer; }
+    .market-insight-sort:active { display:flex; align-items:flex-start; min-height:0; justify-content:flex-end; gap:5px; width:100%; padding:0; border:0 !important; border-radius:0; outline:0; box-shadow:none !important; background:transparent !important; color:inherit; font:inherit; font-weight:inherit; white-space:nowrap; text-decoration:none !important; cursor:pointer; }
     .market-insight-sort::after { content:"↕"; color:var(--muted); font-size:10px; }
     .market-insight-sort.active::after { content:attr(data-sort-arrow); color:var(--brand-strong); }
     .market-insight-table th.sticky-col .market-insight-sort { justify-content:flex-start; }
-    .market-insight-dual-sort { display:grid; gap:3px; min-width:96px; }
-    .market-insight-dual-sort .market-insight-sort { min-height:18px; font-size:12px; line-height:1.2; }
-    .market-insight-dual-sort .market-insight-sort + .market-insight-sort { color:var(--muted); font-size:10.5px; font-weight:600; }
+    .market-insight-dual-sort { display:grid; min-width:96px; }
+    .market-insight-dual-sort .market-insight-sort + .market-insight-sort { color:var(--muted); }
     .market-insight-dual-sort .market-insight-sort.active { color:var(--brand-strong); font-weight:750; }
     .market-insight-pagination { display:flex; align-items:center; justify-content:flex-end; gap:8px; padding:12px 14px; border-top:1px solid var(--line); color:var(--muted); font-size:11px; }
     .market-insight-pagination button { min-height:28px; padding:0 10px; }
@@ -4646,10 +4641,6 @@
     .market-insight-rating-filter-groups { gap:5px; }
     .market-insight-rating-filters button { min-height:27px; }
     .market-insight-custom-filter-row { min-height:34px; margin-top:4px; padding-top:6px; }
-    .market-insight-table th { padding-top:6px; padding-bottom:6px; }
-    .market-insight-dual-sort { gap:1px; }
-    .market-insight-dual-sort .market-insight-sort { min-height:15px; font-size:11.5px; line-height:1.1; }
-    .market-insight-dual-sort .market-insight-sort + .market-insight-sort { min-height:13px; font-size:9.5px; line-height:1; }
     .market-insight-pagination { padding:7px 12px; }
     .market-insight-meta.market-insight-meta-bottom { margin-top:7px; padding:6px 10px; }
     .market-insight-note { margin-top:7px; }
@@ -7040,7 +7031,7 @@
     function marketInsightSortHeader(label, key, sublabel = "") {
       const active = state.marketInsightSort.key === key;
       const arrow = !active ? "↕" : key === "shortChange5w" ? (state.marketInsightSort.dir === "cover" ? "平仓↓" : "追空↓") : state.marketInsightSort.dir === "asc" ? "↑" : "↓";
-      return `<button class="market-insight-sort ${active ? "active" : ""}" data-action="sortMarketInsight" data-sort-key="${key}" data-sort-arrow="${arrow}"><span>${escapeHtml(label)}${sublabel ? `<br><span class="stock-code">${escapeHtml(sublabel)}</span>` : ""}</span></button>`;
+      return `<button class="market-insight-sort ${active ? "active" : ""}" data-action="sortMarketInsight" data-sort-key="${key}" data-sort-arrow="${arrow}"><span>${escapeHtml(label)}${sublabel ? `<span class="turnover-period">${escapeHtml(sublabel)}</span>` : ""}</span></button>`;
     }
 
     function marketInsightBiasSortHeader(period) {
@@ -7109,16 +7100,20 @@
 
     const MARKET_INSIGHT_CUSTOM_METRICS = [
       ["excess", "超额收益"], ["bias", "乖离率"], ["speed", "乖离率速度"],
-      ["percentile", "乖离率分位值"], ["connectChange", "港股通仓位变化"], ["shortChange", "空头仓位变化"]
+      ["percentile", "乖离率分位值"], ["connectChange", "港股通仓位变化"], ["shortChange", "空头仓位变化"],
+      ["turnoverExpansion", "扩量"], ["turnoverContraction", "缩量"]
     ];
+    const MARKET_INSIGHT_TURNOVER_SPANS = [3, 5, 10, 30].map(days => [`d${days}`, `${days}日`]);
     const MARKET_INSIGHT_CUSTOM_BIAS_PERIODS = [5, 10, 20, 30, 40, 50];
     const MARKET_INSIGHT_CUSTOM_PERCENTILE_WINDOWS = [["1y","1年"],["2y","2年"]];
     function marketInsightCustomDefaultCondition() { return { metric:"excess", span:"5w", percentileWindow:"2y", operator:"gt", value:"0", month:"" }; }
     function marketInsightCustomDefaultSpan(metric) {
+      if (isMarketTurnoverCondition({ metric })) return MARKET_INSIGHT_TURNOVER_SPANS[0][0];
       if (["bias","speed","percentile"].includes(metric)) return "30";
       return "5w";
     }
     function marketInsightCustomSpanOptions(condition) {
+      if (isMarketTurnoverCondition(condition)) return MARKET_INSIGHT_TURNOVER_SPANS;
       if (condition.metric === "excess") return [["1w","1周"],["5w","5周"],["month","当月"],["specific","指定月份"]];
       if (["bias","speed","percentile"].includes(condition.metric)) return MARKET_INSIGHT_CUSTOM_BIAS_PERIODS.map((item) => [String(item),`${item}周`]);
       return [["5w","近5周"]];
@@ -7134,7 +7129,7 @@
       const conditions = modal.conditions || [];
       const editing = Boolean(modal.filterId);
       const title = editing ? "修改筛选" : "添加筛选";
-      return `<div class="simple-modal-backdrop"><section class="simple-modal market-insight-custom-filter-modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="simple-modal-head"><h2>${title}</h2><button class="icon" data-action="closeMarketInsightCustomFilter" aria-label="关闭" ${modal.saving ? "disabled" : ""}>×</button></div><form data-form="marketInsightCustomFilter"><div class="simple-modal-body"><label class="field"><span>筛选器名称</span><input name="name" maxlength="30" value="${escapeHtml(modal.name || "")}" placeholder="例如：中期趋势加速" required></label><div class="market-insight-custom-modal-intro"><strong>全部条件同时满足</strong><span>数值统一按百分比输入；乖离率分位值需同时指定乖离率周数和分位回看年限。</span></div><div data-custom-conditions>${conditions.map((condition, index) => `<div class="market-insight-custom-condition" data-condition-index="${index}"><label>指标<select name="metric-${index}" data-input="marketInsightCustomMetric" data-index="${index}">${MARKET_INSIGHT_CUSTOM_METRICS.map(([value,label]) => `<option value="${value}" ${condition.metric === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>${marketInsightCustomPeriodFields(condition,index)}<label>条件<select name="operator-${index}"><option value="gt" ${condition.operator === "gt" ? "selected" : ""}>大于</option><option value="lt" ${condition.operator === "lt" ? "selected" : ""}>小于</option><option value="eq" ${condition.operator === "eq" ? "selected" : ""}>等于</option></select></label><label>数值<div class="market-insight-percent-input"><input type="number" step="0.01" name="value-${index}" value="${escapeHtml(condition.value)}" required><span>%</span></div></label><button type="button" class="icon" data-action="removeMarketInsightCustomCondition" data-index="${index}" aria-label="删除条件">×</button></div>`).join("")}</div><button type="button" class="secondary market-insight-custom-condition-add" data-action="addMarketInsightCustomCondition" ${modal.saving ? "disabled" : ""}>+ 添加指标</button>${modal.error ? `<div class="simple-modal-error">${escapeHtml(modal.error)}</div>` : ""}</div><div class="simple-modal-foot"><button type="button" data-action="closeMarketInsightCustomFilter" ${modal.saving ? "disabled" : ""}>取消</button><button class="primary" type="submit" ${modal.saving ? "disabled" : ""}>${modal.saving ? "正在保存…" : editing ? "保存修改" : "保存筛选"}</button></div></form></section></div>`;
+      return `<div class="simple-modal-backdrop"><section class="simple-modal market-insight-custom-filter-modal" role="dialog" aria-modal="true" aria-label="${title}"><div class="simple-modal-head"><h2>${title}</h2><button class="icon" data-action="closeMarketInsightCustomFilter" aria-label="关闭" ${modal.saving ? "disabled" : ""}>×</button></div><form data-form="marketInsightCustomFilter"><div class="simple-modal-body"><label class="field"><span>筛选器名称</span><input name="name" maxlength="30" value="${escapeHtml(modal.name || "")}" placeholder="例如：中期趋势加速" required></label><div class="market-insight-custom-modal-intro"><strong>全部条件同时满足</strong><span>数值按百分比输入。${conditions.some(isMarketTurnoverCondition) ? "扩量和缩量均填非负数，例如缩量大于 20% 表示换手率合计下降超过 20%。" : "乖离率分位值需同时指定乖离率周数和分位回看年限。"}</span></div><div data-custom-conditions>${conditions.map((condition, index) => `<div class="market-insight-custom-condition" data-condition-index="${index}"><label>指标<select name="metric-${index}" data-input="marketInsightCustomMetric" data-index="${index}">${MARKET_INSIGHT_CUSTOM_METRICS.map(([value,label]) => `<option value="${value}" ${condition.metric === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>${marketInsightCustomPeriodFields(condition,index)}<label>条件<select name="operator-${index}"><option value="gt" ${condition.operator === "gt" ? "selected" : ""}>大于</option><option value="lt" ${condition.operator === "lt" ? "selected" : ""}>小于</option><option value="eq" ${condition.operator === "eq" ? "selected" : ""}>等于</option></select></label><label>数值<div class="market-insight-percent-input"><input type="number" step="0.01" ${isMarketTurnoverCondition(condition) ? 'min="0"' : ""} name="value-${index}" value="${escapeHtml(condition.value)}" required><span>%</span></div></label><button type="button" class="icon" data-action="removeMarketInsightCustomCondition" data-index="${index}" aria-label="删除条件">×</button></div>`).join("")}</div><button type="button" class="secondary market-insight-custom-condition-add" data-action="addMarketInsightCustomCondition" ${modal.saving ? "disabled" : ""}>+ 添加指标</button>${modal.error ? `<div class="simple-modal-error">${escapeHtml(modal.error)}</div>` : ""}</div><div class="simple-modal-foot"><button type="button" data-action="closeMarketInsightCustomFilter" ${modal.saving ? "disabled" : ""}>取消</button><button class="primary" type="submit" ${modal.saving ? "disabled" : ""}>${modal.saving ? "正在保存…" : editing ? "保存修改" : "保存筛选"}</button></div></form></section></div>`;
     }
     function renderMarketInsightCustomManagerModal() {
       if (!state.marketInsightCustomManagerOpen) return "";
@@ -7171,6 +7166,7 @@
         if (condition.metric === "percentile" && !MARKET_INSIGHT_CUSTOM_PERCENTILE_WINDOWS.some(([value]) => value === condition.percentileWindow)) return "乖离率分位值必须选择1年或2年分位值口径。";
         if (condition.metric === "excess" && condition.span === "specific" && !/^\d{4}-\d{2}$/.test(condition.month || "")) return "指定月份的超额收益必须选择月份。";
         if (!Number.isFinite(Number(condition.value)) || String(condition.value).trim() === "") return "每个指标都需要填写有效的百分比数值。";
+        if (isMarketTurnoverCondition(condition) && Number(condition.value) < 0) return "扩量和缩量的幅度不能为负数。";
       }
       return "";
     }
@@ -7253,11 +7249,6 @@
       if (!state.session?.access_token || state.session.access_token === "local-demo") return;
       await supabaseRequest(`/rest/v1/market_insight_custom_filters?id=eq.${encodeURIComponent(filterId)}&user_id=eq.${encodeURIComponent(state.session.user.id)}`, { method:"DELETE" });
     }
-    function marketInsightMatchesCustomFilters(row) {
-      const active = state.marketInsightCustomFilters.filter((filter) => state.marketInsightCustomActiveIds.includes(filter.id));
-      if (active.length && state.marketInsightCustomHistory !== true) return true;
-      return !active.length || row.customFilterMatch === true;
-    }
     function invalidateMarketInsightCustomMetrics() {
       state.marketInsightCustomRequestId += 1;
       state.marketInsightCustomHistory = null;
@@ -7283,12 +7274,32 @@
       }
       return condition.span === "specific" && /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(condition.month || "") ? `${condition.month}-01` : null;
     }
-    function evaluateMarketInsightCustomConditions(row, conditions, monthly, months) {
+    function isMarketTurnoverCondition({ metric }) {
+      return metric === "turnoverExpansion" || metric === "turnoverContraction";
+    }
+    function activeMarketInsightConditions() {
+      const turnoverConditions = [], storedConditions = [];
+      for (const filter of state.marketInsightCustomFilters) {
+        if (!state.marketInsightCustomActiveIds.includes(filter.id)) continue;
+        for (const condition of filter.conditions) {
+          const group = isMarketTurnoverCondition(condition) ? turnoverConditions : storedConditions;
+          group.push(condition);
+        }
+      }
+      return { turnoverConditions, storedConditions };
+    }
+    function evaluateMarketInsightCustomConditions(row, conditions, monthly, months = []) {
       let matches = true, missing = 0;
       conditions.forEach((condition, index) => {
+        const turnover = isMarketTurnoverCondition(condition);
         const field = marketInsightCustomMetricField(condition);
-        const raw = field ? row[field] : months[index] ? monthly.get(`${row.index_code}:${row.stock_code}:${months[index]}`) : null;
-        const actual = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+        const raw = turnover ? row.turnover?.[condition.span] : field ? row[field]
+          : months[index] ? monthly.get(`${row.index_code}:${row.stock_code}:${months[index]}`) : null;
+        let actual = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+        if (turnover) {
+          if (condition.metric === "turnoverContraction") actual = -actual;
+          if (actual <= 0) matches = false;
+        }
         const expected = /^[-+]?([0-9]+([.][0-9]*)?|[.][0-9]+)$/.test(String(condition.value ?? "")) ? Number(condition.value) : NaN;
         if (!Number.isFinite(actual) || !Number.isFinite(expected) || !["lt", "eq", "gt"].includes(condition.operator)) {
           missing += 1;
@@ -7298,6 +7309,15 @@
         }
       });
       return { index_code:row.index_code, stock_code:row.stock_code, matches, missing_condition_count:missing };
+    }
+    function filterMarketInsightCustomRows(rows, turnoverConditions, needsStoredMatch) {
+      let customMissingRows = 0;
+      const filteredRows = rows.filter(row => {
+        const turnover = turnoverConditions.length ? evaluateMarketInsightCustomConditions(row, turnoverConditions) : null;
+        if (turnover?.missing_condition_count || (needsStoredMatch && row.customFilterMissingConditions > 0)) customMissingRows++;
+        return turnover?.matches !== false && (!needsStoredMatch || row.customFilterMatch === true);
+      });
+      return { filteredRows, customMissingRows };
     }
     async function fetchMarketInsightCustomBatches(indexCode, conditions, requestId) {
       // Read fresh database values in bounded batches; never use the display cache for filtering.
@@ -7323,20 +7343,22 @@
     }
     async function loadMarketInsightCustomMetrics() {
       if (state.marketInsightCustomLoading || !state.marketInsightCustomActiveIds.length || state.marketInsightCustomHistory) return;
+      // Evaluate turnover against the latest daily snapshot on each render.
+      const { storedConditions } = activeMarketInsightConditions();
+      if (!storedConditions.length) return;
       const requestId = state.marketInsightCustomRequestId + 1;
       state.marketInsightCustomRequestId = requestId;
       state.marketInsightCustomLoading = true;
       state.marketInsightCustomError = "";
       render();
       try {
-        const activeConditions = state.marketInsightCustomFilters.filter((filter) => state.marketInsightCustomActiveIds.includes(filter.id)).flatMap((filter) => filter.conditions);
         // Match position filters to the same dated disclosure used by the cells.
-        const positionConditions = activeConditions.filter(c => c.span === "5w" && (
+        const positionConditions = storedConditions.filter(c => c.span === "5w" && (
           (c.metric === "connectChange" && state.marketInsightSnapshot?.stockConnect?.ratiosIncluded) ||
           (c.metric === "shortChange" && state.marketInsightSnapshot?.shortPositions?.ratiosIncluded)));
-        const databaseConditions = activeConditions.filter(c => !positionConditions.includes(c));
+        const databaseConditions = storedConditions.filter(c => !positionConditions.includes(c));
         const indexCodes = [...new Set((state.marketInsightRows || []).map((row) => MARKET_INSIGHT_BASE_INDEXES.find((item) => item.id === row.primaryIndexId)?.code).filter(Boolean))];
-        if (!indexCodes.length || !activeConditions.length) throw new Error("没有可执行的指数或筛选条件");
+        if (!indexCodes.length) throw new Error("没有可执行的指数或筛选条件");
         const result = [];
         for (const indexCode of databaseConditions.length ? indexCodes : []) {
           if (requestId !== state.marketInsightCustomRequestId) return;
@@ -7444,11 +7466,11 @@
         cascadeRows = cascadeRows.filter((row) => ratings.get(row.id)?.rules[ruleIndex]);
         return { ruleIndex, count:cascadeRows.length };
       });
-      const activeCustomFilters = state.marketInsightCustomFilters.filter((filter) => state.marketInsightCustomActiveIds.includes(filter.id));
-      const filteredRows = cascadeRows.filter(marketInsightMatchesCustomFilters);
-      const customMissingRows = activeCustomFilters.length && state.marketInsightCustomHistory === true
-        ? cascadeRows.filter((row) => Number(row.customFilterMissingConditions) > 0).length
-        : 0;
+      const { turnoverConditions, storedConditions } = activeMarketInsightConditions();
+      const customReady = storedConditions.length ? state.marketInsightCustomHistory === true : turnoverConditions.length > 0;
+      const { filteredRows, customMissingRows } = customReady
+        ? filterMarketInsightCustomRows(cascadeRows, turnoverConditions, storedConditions.length > 0)
+        : { filteredRows:cascadeRows, customMissingRows:0 };
       const sortedRows = sortedMarketInsightRows(filteredRows);
       const pageCount = Math.max(1, Math.ceil(sortedRows.length / state.marketInsightPageSize));
       const currentPage = Math.min(state.marketInsightPage, pageCount);
@@ -7461,12 +7483,14 @@
         : state.marketInsightCustomStorageError
           ? `<span class="market-insight-custom-status loss">${escapeHtml(state.marketInsightCustomStorageError)}</span>`
           : state.marketInsightCustomLoading
-            ? `<span class="market-insight-custom-status">正在由数据库执行复合筛选…</span>`
+            ? `<span class="market-insight-custom-status">正在执行复合筛选…</span>`
             : state.marketInsightCustomError
               ? `<span class="market-insight-custom-status loss">${escapeHtml(state.marketInsightCustomError)}</span>`
-              : activeCustomFilters.length && state.marketInsightCustomHistory === true
-                ? `<span class="market-insight-custom-status">已按全部条件同时满足筛出 ${filteredRows.length} 只${customMissingRows ? `；${customMissingRows} 只数据不足未纳入` : ""}</span>`
-                : "";
+              : turnoverConditions.length && !state.marketTurnover
+                ? `<span class="market-insight-custom-status">${state.marketTurnoverError || "正在读取成交数据…"}</span>`
+                : customReady
+                  ? `<span class="market-insight-custom-status">已按全部条件同时满足筛出 ${filteredRows.length} 只${customMissingRows ? `；${customMissingRows} 只数据不足未纳入` : ""}</span>`
+                  : "";
       return `
         <section class="toolbar market-insight-head">
           <div class="market-insight-actions">
@@ -7542,7 +7566,7 @@
         <p class="market-insight-note">
           ${index.id === "all" ? "全部视图合并港股通与四个指数范围并按股票代码去重，默认按最新市值降序排列。" : index.id === "watchlist" ? "自选视图汇总列表中手动加入的股票，默认按最新市值降序排列；再次点击“✓已加”可移出。" : index.id === "stockconnect" ? "港股通视图按港交所最新一期中国结算官方合计持仓名单收录，默认按最新市值降序排列。" : "列表默认按指数权重降序排列；公开成分接口未提供完整权重时，保留官方成分名单顺序。恒生科技权重采用2026年6月8日生效的恒指公司检讨结果。"}
           成交扩量 =（最近 N 个交易日换手率之和 ÷ 此前 N 个交易日换手率之和 − 1）× 100%。换手率按港股成交股数除以公司总股本计算，数据来自港交所及腾讯行情。前期合计为零或数据不足时显示 —。
-          ${Object.values(state.marketTurnover?.byCode || {}).some(item => item.estimated10) ? "部分历史股本按可用股本估算，详情见数值提示。" : ""}
+          ${Object.values(state.marketTurnover?.byCode || {}).some(item => item.estimated30 || item.estimated10) ? "部分历史股本按可用股本估算。" : ""}
           5周超额收益 = 股票最近5个完整周度区间的累计涨跌幅 − 恒生指数同期累计涨跌幅。所有股票统一使用恒生指数；同期数据不足时显示 --。
           空头持仓比例 = 证监会合计须申报淡仓股数 ÷ 报告日该港股类别的已发行股数（扣除库存股）。近5周变动按两期占比之差排序，下降为平仓，上升为追空。缺少可比数据时显示 --。
           港股通比例优先使用港交所公布的日终合计持仓参考比例，缺失时按当日有效股本计算并标注“计算”。5 周变动按同一口径比较。
@@ -10679,6 +10703,7 @@
         }
         state.marketInsightCustomFilterModal = null;
         state.marketInsightCustomManagerOpen = Boolean(modal?.filterId);
+        state.marketInsightPage = 1;
         invalidateMarketInsightCustomMetrics();
         render();
         if (state.marketInsightCustomActiveIds.length) loadMarketInsightCustomMetrics();
@@ -10688,7 +10713,11 @@
         const index = Number(event.currentTarget.dataset.index), modal = state.marketInsightCustomFilterModal;
         if (!modal?.conditions[index]) return;
         modal.conditions[index].metric = event.currentTarget.value;
-        modal.conditions[index].span = marketInsightCustomDefaultSpan(event.currentTarget.value);
+        const condition = modal.conditions[index];
+        if (!isMarketTurnoverCondition(condition) || !MARKET_INSIGHT_TURNOVER_SPANS.some(([span]) => span === condition.span)) {
+          condition.span = marketInsightCustomDefaultSpan(condition.metric);
+        }
+        if (isMarketTurnoverCondition(condition) && Number(condition.value) < 0) condition.value = "0";
         modal.conditions[index].percentileWindow = "2y";
         modal.conditions[index].month = "";
         render();
