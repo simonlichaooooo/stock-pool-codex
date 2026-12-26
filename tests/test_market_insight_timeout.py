@@ -4,7 +4,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).parents[1]
 HTML = (ROOT / 'index.html').read_text()
-BLOCK = HTML.split('    function marketInsightCustomMetricField(', 1)[1].split('    const MARKET_OVERVIEW_METRIC_ORDER', 1)[0]
+BLOCK = HTML.split('    function marketInsightCustomMetricField(', 1)[1].split('    function renderMarketInsightView()', 1)[0]
 BLOCK = 'function marketInsightCustomMetricField(' + BLOCK
 
 

@@ -8,6 +8,12 @@ UPDATER = (ROOT / "scripts" / "update-market-overview.mjs").read_text()
 
 
 class MarketInsightFastLoadTests(unittest.TestCase):
+    def test_market_status_is_absent_from_the_list_and_filters(self):
+        self.assertNotIn("marketoverview", HTML.lower())
+        self.assertNotIn("market-overview", HTML)
+        self.assertNotIn("市场状态", HTML)
+        self.assertIn('class="market-insight-rating-panel"', HTML)
+
     def test_snapshot_contains_current_table_metrics(self):
         self.assertIn("snapshot.currentUniverse", UPDATER)
         self.assertIn("CURRENT_UNIVERSE_FIELDS", UPDATER)

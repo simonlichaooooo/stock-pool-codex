@@ -59,7 +59,7 @@ class TurnoverTests(unittest.TestCase):
 
     def test_custom_turnover_filters(self):
         html = (ROOT / "index.html").read_text()
-        block = html[html.index("const MARKET_INSIGHT_CUSTOM_METRICS"):html.index("const MARKET_OVERVIEW_METRIC_ORDER")]
+        block = html[html.index("const MARKET_INSIGHT_CUSTOM_METRICS"):html.index("function renderMarketInsightView()")]
         script = """
 const assert = require("node:assert/strict");
 const MARKET_INSIGHT_BASE_INDEXES = [{id:"large",code:"HSLI"}];

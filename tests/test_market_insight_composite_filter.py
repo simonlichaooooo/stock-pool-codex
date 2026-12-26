@@ -115,7 +115,7 @@ class MarketInsightCompositeFilterTest(unittest.TestCase):
         self.assertIn("loadMarketInsightCustomFilters()", HTML.split("async function afterProfileReady", 1)[1])
 
     def test_saved_filters_start_unselected_and_late_results_cannot_reapply(self):
-        filters = HTML[HTML.index("const MARKET_INSIGHT_CUSTOM_METRICS"):HTML.index("const MARKET_OVERVIEW_METRIC_ORDER")]
+        filters = HTML[HTML.index("const MARKET_INSIGHT_CUSTOM_METRICS"):HTML.index("function renderMarketInsightView()")]
         actions = HTML[HTML.index("async function onAction("):HTML.index("async function loadPortfolioPerformance(")]
         refresh = HTML[HTML.index("async function refreshMarketInsight("):HTML.index("function journalStorageKey(")]
         subprocess.run(["node", "-"], text=True, check=True, input=filters + actions + refresh + """
