@@ -4373,7 +4373,7 @@
     html[data-theme]:not([data-theme="glacier"]) .market-insight-table tbody tr:has(+ .watch-notes-row:hover) > td.sticky-col { background:color-mix(in srgb,var(--theme-hover) 76%,var(--brand-soft)) !important; }
     .watch-note { position:sticky; left:var(--stock-name-width,0px); width:calc(100cqi - var(--stock-name-width,0px)); display:flex; align-items:center; gap:12px; padding:6px 12px; }
     .watch-note + .watch-note { border-top:1px dashed var(--soft); }
-    .watch-note-text { min-width:0; flex:1; color:var(--brand); font-size:13px; font-style:italic; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .watch-note-text { min-width:0; flex:1; color:color-mix(in srgb,var(--brand) 80%,transparent); font-size:12px; font-style:italic; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
     .watch-note-actions { margin-left:auto; display:flex; align-items:center; gap:4px; white-space:nowrap; }
     .watch-note-text time { margin-left:8px; font-size:11px; font-style:normal; white-space:nowrap; color:color-mix(in srgb,var(--muted) 75%,transparent); font-variant-numeric:tabular-nums; }
     .watch-note-actions button { min-height:26px; padding:0 8px; font-size:12px; color:var(--brand-strong); background:transparent; border-color:transparent; box-shadow:none; }
@@ -7106,23 +7106,24 @@
       if ((mode === "edit" || mode === "delete") && !note) return;
       const removing = mode === "remove" || mode === "delete";
       const stockTitle = `${row.name} · ${row.code}`;
-      const title = { watch:stockTitle, add:"添加备注", edit:"编辑备注", delete:"删除备注", remove:"移出自选" }[mode];
+      const compact = mode === "watch" || mode === "edit";
+      const title = compact ? stockTitle : { add:"添加备注", delete:"删除备注", remove:"移出自选" }[mode];
       const submit = { watch:"加入自选", add:"添加备注", edit:"保存修改", delete:"确认删除", remove:"确认移出" }[mode];
       const key = marketInsightWatchlistStorageKey();
       // Keep the draft and focus intact when background quotes re-render #app.
       const dialog = document.createElement("dialog");
       dialog.className = "simple-modal watch-note-dialog";
-      if (mode === "watch") dialog.classList.add("watch-add-dialog");
+      if (compact) dialog.classList.add("watch-add-dialog");
       dialog.setAttribute("aria-label", title);
       dialog.innerHTML = `<form>
         <div class="simple-modal-head"><h2>${escapeHtml(title)}</h2><button type="button" class="icon" aria-label="关闭">×</button></div>
         <div class="simple-modal-body">
-          ${mode === "watch" ? "" : `<strong>${escapeHtml(stockTitle)}</strong>`}
+          ${compact ? "" : `<strong>${escapeHtml(stockTitle)}</strong>`}
           ${removing
             ? mode === "delete" ? `<div class="note-preview">${escapeHtml(note.text)}</div><small>删除这条备注后，股票仍保留在自选中。</small>`
               : `<div>确定移出自选吗？${notes.length ? `已有的 ${notes.length} 条备注会保留，重新加入后可查看。` : ""}</div>`
-            : `${mode === "watch" && notes.length ? `<small>已保留 ${notes.length} 条备注，加入后可查看。</small>` : ""}<label class="field">${mode === "watch" ? "" : "<span>备注</span>"}<textarea aria-label="备注" rows="4" autofocus placeholder="记下关注理由或下次要跟踪的变化" ${mode === "watch" ? "" : "required"}></textarea></label>
-              ${mode === "watch" ? "" : `<small>${state.session?.access_token === "local-demo" ? "本地演示模式" : "自选和备注将保存到当前账号，可跨设备查看。"}</small>`}`}
+            : `${mode === "watch" && notes.length ? `<small>已保留 ${notes.length} 条备注，加入后可查看。</small>` : ""}<label class="field">${compact ? "" : "<span>备注</span>"}<textarea aria-label="备注" rows="4" autofocus placeholder="记下关注理由或下次要跟踪的变化" ${mode === "watch" ? "" : "required"}></textarea></label>
+              ${compact ? "" : `<small>${state.session?.access_token === "local-demo" ? "本地演示模式" : "自选和备注将保存到当前账号，可跨设备查看。"}</small>`}`}
           <div role="alert" hidden></div>
         </div>
         <div class="simple-modal-foot"><button type="button" ${removing ? "autofocus" : ""}>取消</button><button class="${removing ? "danger-primary" : "primary"}" type="submit">${submit}</button></div>
