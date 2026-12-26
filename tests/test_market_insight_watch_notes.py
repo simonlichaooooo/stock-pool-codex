@@ -47,7 +47,7 @@ assert.match(renderMarketInsightWatchNotes('0700'), /colspan="10"/);
 writeJson('watch.one', ['9988','9988']);
 loadMarketInsightWatchlist();
 assert.deepEqual(state.marketInsightWatchlistCodes, ['9988']);
-assert.match(renderMarketInsightWatchNotes('9988'), /暂无备注/);
+assert.equal(renderMarketInsightWatchNotes('9988').replace(/<[^>]+>/g,'').trim(), '+ 添加');
 await save('watch', 'first');
 await save('add', 'second');
 await save('edit', '<script>', 1);

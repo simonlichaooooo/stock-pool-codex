@@ -4363,12 +4363,20 @@
     .market-insight-note { margin-top:10px; color:var(--muted); font-size:11px; line-height:1.65; }
     .market-insight-table { container-type:inline-size; }
     .market-insight-table tbody td.watch-notes { padding:0; }
-    .watch-note { position:sticky; left:var(--stock-name-width,0px); width:calc(100cqi - var(--stock-name-width,0px)); display:flex; align-items:center; gap:12px; padding:6px 12px; background:color-mix(in srgb,var(--brand-soft) 32%,var(--panel)); }
+    .market-insight-table tbody tr:has(+ .watch-notes-row) > td:not(.sticky-col) { border-bottom:0; }
+    .market-insight-table tbody tr.watch-notes-row > td.watch-notes { background:rgba(255,255,255,.38); }
+    .market-insight-table tbody tr:has(+ .watch-notes-row:hover),
+    .market-insight-table tbody tr:hover + .watch-notes-row { background:#f7fbfa; }
+    .market-insight-table tbody tr:has(+ .watch-notes-row:hover) > td:not(.sticky-col),
+    .market-insight-table tbody tr:hover + .watch-notes-row > td { background:var(--theme-hover,rgba(219,235,255,.90)) !important; }
+    .market-insight-table tbody tr:has(+ .watch-notes-row:hover) > td.sticky-col { background:rgba(203,225,255,.96) !important; }
+    html[data-theme]:not([data-theme="glacier"]) .market-insight-table tbody tr:has(+ .watch-notes-row:hover) > td.sticky-col { background:color-mix(in srgb,var(--theme-hover) 76%,var(--brand-soft)) !important; }
+    .watch-note { position:sticky; left:var(--stock-name-width,0px); width:calc(100cqi - var(--stock-name-width,0px)); display:flex; align-items:center; gap:12px; padding:6px 12px; }
     .watch-note + .watch-note { border-top:1px dashed var(--soft); }
     .watch-note-text { display:flex; align-items:baseline; gap:10px; min-width:0; flex:1; color:var(--text); font-size:13px; line-height:1.6; }
     .watch-note-text strong { flex:none; color:var(--brand-strong); font-size:12px; }
     .watch-note-text span { white-space:pre-wrap; overflow-wrap:anywhere; }
-    .watch-note-actions { display:flex; align-items:center; gap:4px; white-space:nowrap; }
+    .watch-note-actions { margin-left:auto; display:flex; align-items:center; gap:4px; white-space:nowrap; }
     .watch-note-actions time { margin-right:8px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
     .watch-note-actions button { min-height:26px; padding:0 8px; font-size:12px; color:var(--brand-strong); background:transparent; border-color:transparent; box-shadow:none; }
     .watch-note-actions button:hover { background:var(--panel); border-color:var(--line); }
@@ -4902,7 +4910,6 @@
       .market-insight-table td.watch-notes::before { display:none; }
       .market-insight-table td.watch-notes .watch-note { width:100%; flex-wrap:wrap; gap:4px; text-align:left; padding:8px 10px; }
       .watch-note-text { flex-basis:100%; }
-      .watch-note-actions { margin-left:auto; }
       .watch-note-actions button { min-height:32px; }
     }
     @media (max-width: 760px) {
@@ -7069,7 +7076,7 @@
       const buttons = `data-action="marketInsightWatchNote" data-code="${escapeHtml(code)}"`;
       return `<tr class="watch-notes-row"><td class="watch-notes" colspan="10">${(notes.length ? notes : [null]).map(note => `
         <div class="watch-note">
-          <div class="watch-note-text"><strong>备注</strong><span>${note ? escapeHtml(note.text) : "暂无备注"}</span></div>
+          ${note ? `<div class="watch-note-text"><strong>备注</strong><span>${escapeHtml(note.text)}</span></div>` : ""}
           <div class="watch-note-actions">
             ${note ? `<time datetime="${note.date}" title="${note.date}">${note.date.startsWith(year + "-") ? note.date.slice(5) : note.date}</time>` : ""}
             <button ${buttons} data-mode="add">+ 添加</button>
