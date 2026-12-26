@@ -4387,7 +4387,7 @@
     dialog.watch-add-dialog {
       --edge:clamp(10px, 2vw, 24px);
       position:fixed; inset:auto max(var(--edge), env(safe-area-inset-right)) max(var(--edge), env(safe-area-inset-bottom)) auto;
-      margin:0; width:min(380px, 100vw - 2 * var(--edge)); max-height:calc(100dvh - 2 * var(--edge));
+      margin:0; width:min(570px, 100vw - 2 * var(--edge)); max-width:none; max-height:calc(100dvh - 2 * var(--edge));
       background:color-mix(in srgb,var(--panel) 84%,transparent); border:1px solid var(--line);
       box-shadow:0 6px 24px rgba(23,45,75,.15); backdrop-filter:none; -webkit-backdrop-filter:none;
     }
@@ -7108,7 +7108,8 @@
       const note = notes.find(item => item.id === noteId);
       if ((mode === "edit" || mode === "delete") && !note) return;
       const removing = mode === "remove" || mode === "delete";
-      const title = { watch:"加入自选", add:"添加备注", edit:"编辑备注", delete:"删除备注", remove:"移出自选" }[mode];
+      const stockTitle = `${row.name} · ${row.code}`;
+      const title = { watch:stockTitle, add:"添加备注", edit:"编辑备注", delete:"删除备注", remove:"移出自选" }[mode];
       const submit = { watch:"加入自选", add:"添加备注", edit:"保存修改", delete:"确认删除", remove:"确认移出" }[mode];
       const key = marketInsightWatchlistStorageKey();
       // Keep the draft and focus intact when background quotes re-render #app.
@@ -7117,14 +7118,14 @@
       if (mode === "watch") dialog.classList.add("watch-add-dialog");
       dialog.setAttribute("aria-label", title);
       dialog.innerHTML = `<form>
-        <div class="simple-modal-head"><h2>${title}</h2><button type="button" class="icon" aria-label="关闭">×</button></div>
+        <div class="simple-modal-head"><h2>${escapeHtml(title)}</h2><button type="button" class="icon" aria-label="关闭">×</button></div>
         <div class="simple-modal-body">
-          <strong>${escapeHtml(row.name)} · ${escapeHtml(row.code)}</strong>
+          ${mode === "watch" ? "" : `<strong>${escapeHtml(stockTitle)}</strong>`}
           ${removing
             ? mode === "delete" ? `<div class="note-preview">${escapeHtml(note.text)}</div><small>删除这条备注后，股票仍保留在自选中。</small>`
               : `<div>确定移出自选吗？${notes.length ? `已有的 ${notes.length} 条备注会保留，重新加入后可查看。` : ""}</div>`
-            : `${mode === "watch" && notes.length ? `<small>已保留 ${notes.length} 条备注，加入后可查看。</small>` : ""}<label class="field"><span>备注${mode === "watch" ? "（选填）" : ""}</span><textarea rows="4" autofocus placeholder="记下关注理由或下次要跟踪的变化" ${mode === "watch" ? "" : "required"}></textarea></label>
-              <small>${state.session?.access_token === "local-demo" ? "本地演示模式" : "自选和备注将保存到当前账号，可跨设备查看。"}</small>`}
+            : `${mode === "watch" && notes.length ? `<small>已保留 ${notes.length} 条备注，加入后可查看。</small>` : ""}<label class="field">${mode === "watch" ? "" : "<span>备注</span>"}<textarea aria-label="备注" rows="4" autofocus placeholder="记下关注理由或下次要跟踪的变化" ${mode === "watch" ? "" : "required"}></textarea></label>
+              ${mode === "watch" ? "" : `<small>${state.session?.access_token === "local-demo" ? "本地演示模式" : "自选和备注将保存到当前账号，可跨设备查看。"}</small>`}`}
           <div role="alert" hidden></div>
         </div>
         <div class="simple-modal-foot"><button type="button" ${removing ? "autofocus" : ""}>取消</button><button class="${removing ? "danger-primary" : "primary"}" type="submit">${submit}</button></div>
