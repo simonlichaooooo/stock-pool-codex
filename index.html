@@ -4485,6 +4485,11 @@
     .market-insight-rating-filters { display:flex; justify-content:flex-start; gap:6px; flex-wrap:wrap; }
     .market-insight-rule-filter-row { width:100%; max-width:100%; overflow-x:auto; padding-bottom:2px; scrollbar-width:thin; }
     .market-insight-rule-filter-row .market-insight-rating-filters { flex-wrap:wrap; gap:5px; }
+    .market-insight-rule-pair { display:inline-flex; flex:none; gap:2px; }
+    .market-insight-rule-pair button.rating-rule:first-child { border-radius:16px 5px 5px 16px; }
+    .market-insight-rule-pair button.rating-rule:last-child { border-radius:5px 16px 16px 5px; }
+    .rating-rule-icon svg { width:13px; height:13px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+    .rating-rule-icon[data-arrow="↘"] svg { transform:scaleY(-1); }
     .market-insight-rule-filter-row button.rating-rule { padding-inline:6px; gap:4px; }
     .market-insight-rule-filter-row button { flex:0 0 auto; white-space:nowrap; }
     .market-insight-filter-tree { display:grid; gap:3px; margin:5px 0 0 7px; padding:8px 10px 9px; border:1px solid color-mix(in srgb,var(--brand) 13%,var(--line)); border-radius:7px; background:linear-gradient(145deg,color-mix(in srgb,var(--brand-soft) 20%,rgba(255,255,255,.68)),color-mix(in srgb,var(--panel) 88%,transparent)); box-shadow:inset 0 1px 0 rgba(255,255,255,.78); color:var(--muted); font-size:10.5px; line-height:1.35; }
@@ -4503,10 +4508,8 @@
     .market-insight-rating-filters .rating-rule:hover .rating-score,
     .market-insight-rating-filters .rating-rule.active .rating-score { color:var(--brand-strong); }
     .market-insight-rating-filters .rating-rule-icon { display:grid; place-items:center; width:17px; height:17px; border-radius:50%; background:color-mix(in srgb,var(--brand-soft) 68%,rgba(255,255,255,.74)); color:color-mix(in srgb,var(--brand) 84%,var(--muted)); font-size:10px; line-height:1; }
-    .market-insight-rating-filters .rating-rule:hover .rating-rule-icon:not(.inverse),
-    .market-insight-rating-filters .rating-rule.active .rating-rule-icon:not(.inverse) { color:var(--brand-strong); }
-    .market-insight-rating-filters .rating-rule-icon.inverse { background:color-mix(in srgb,var(--panel-2) 78%,var(--brand-soft)); color:color-mix(in srgb,var(--muted) 82%,var(--brand-strong)); font-size:12px; font-weight:800; }
-    .market-insight-rating-filters .rating-rule.active .rating-rule-icon.inverse { background:color-mix(in srgb,var(--brand-soft) 76%,rgba(255,255,255,.68)); color:var(--brand-strong); }
+    .market-insight-rating-filters .rating-rule:hover .rating-rule-icon,
+    .market-insight-rating-filters .rating-rule.active .rating-rule-icon { color:var(--brand-strong); }
     .market-insight-rating-filters .rating-count { display:inline-grid; place-items:center; min-width:19px; height:19px; padding:0 5px; border-radius:999px; background:rgba(255,255,255,.72); color:var(--muted); font-size:9.5px; font-weight:750; line-height:1; }
     .market-insight-rating-filters button.active .rating-count { background:var(--brand); color:#fff; }
     .market-insight-rating-badge { display:inline-flex; flex:0 0 auto; align-items:center; vertical-align:middle; white-space:nowrap; }
@@ -7205,15 +7208,29 @@
       { label:"超额收益", title:"5周超额收益为正" },
       { label:"5周乖离正", title:"5周乖离率为正" },
       { label:"中长期乖离正", title:"30、40、50周乖离率均为正" },
-      { label:"空头平仓", title:"5周空头平仓" },
-      { label:"港股通增持", title:"5周港股通持仓增加" },
-      { label:"空头加空", title:"近5周空头仓位增长", icon:"↘", inverse:true },
-      { label:"港股通减持", title:"近5周港股通仓位减少", icon:"↘", inverse:true },
+      { label:"空头平仓", title:"5周空头平仓", icon:"↗" },
+      { label:"港股通增持", title:"5周港股通持仓增加", icon:"↗" },
+      { label:"空头加空", title:"近5周空头仓位增长（追空）", icon:"↘" },
+      { label:"港股通减持", title:"近5周港股通仓位减少", icon:"↘" },
       { label:"3日扩量", title:"最近3个交易日的换手率之和高于此前3个交易日", icon:"↗" },
       { label:"10日扩量", title:"最近10个交易日的换手率之和高于此前10个交易日", icon:"↗" },
-      { label:"3日缩量", title:"最近3个交易日的换手率之和低于此前3个交易日", icon:"↘", inverse:true },
-      { label:"10日缩量", title:"最近10个交易日的换手率之和低于此前10个交易日", icon:"↘", inverse:true }
+      { label:"3日缩量", title:"最近3个交易日的换手率之和低于此前3个交易日", icon:"↘" },
+      { label:"10日缩量", title:"最近10个交易日的换手率之和低于此前10个交易日", icon:"↘" }
     ];
+
+    function renderMarketInsightRuleFilters(selectedRuleFilters, ruleCounts) {
+      // Keep the scoring indices stable. Only the button order changes.
+      const button = ruleIndex => {
+        const rule = MARKET_INSIGHT_RATING_RULES[ruleIndex];
+        const selected = selectedRuleFilters.includes(ruleIndex);
+        const icon = rule.icon
+          ? `<span class="rating-rule-icon" data-arrow="${rule.icon}" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></span>`
+          : '<span class="rating-rule-icon" aria-hidden="true">★</span>';
+        return `<button class="rating-rule ${selected ? "active" : ""}" data-action="filterMarketInsightRule" data-rule-index="${ruleIndex}" aria-pressed="${selected}" title="${escapeHtml(rule.title)}">${icon}<span>${escapeHtml(rule.label)}</span><span class="rating-count">${ruleCounts[ruleIndex]}</span></button>`;
+      };
+      const pair = (first, second) => `<div class="market-insight-rule-pair">${button(first)}${button(second)}</div>`;
+      return [button(0), button(1), button(2), pair(3, 5), pair(4, 6), pair(7, 9), pair(8, 10)].join("");
+    }
 
     function marketTurnoverCell(row, days) {
       const value = row.turnover?.["d" + days];
@@ -7334,7 +7351,12 @@
       if (/PGRST205|schema cache|does not exist|market_insight_custom_filters/i.test(raw)) return "云端筛选尚未启用，请先执行数据库 SQL 后刷新页面。";
       return `${action}失败：${raw.length > 180 ? `${raw.slice(0,180)}…` : raw}`;
     }
+    function resetMarketInsightCustomSelection() {
+      state.marketInsightCustomActiveIds = [];
+      invalidateMarketInsightCustomMetrics();
+    }
     async function loadMarketInsightCustomFilters() {
+      resetMarketInsightCustomSelection();
       state.marketInsightCustomStorageLoading = true;
       state.marketInsightCustomStorageError = "";
       if (!state.session?.access_token || state.session.access_token === "local-demo") {
@@ -7343,14 +7365,11 @@
         return;
       }
       try {
-        const rows = await supabaseRequest(`/rest/v1/market_insight_custom_filters?user_id=eq.${encodeURIComponent(state.session.user.id)}&select=id,name,conditions,is_active,sort_order,created_at,updated_at&order=sort_order.asc,created_at.asc`);
-        const normalizedEntries = (rows || []).map((row, index) => ({ filter:normalizeMarketInsightCustomFilterRow(row, index), active:row?.is_active === true })).filter((entry) => entry.filter);
-        state.marketInsightCustomFilters = normalizedEntries.map((entry) => entry.filter);
-        state.marketInsightCustomActiveIds = normalizedEntries.filter((entry) => entry.active).map((entry) => entry.filter.id);
+        const rows = await supabaseRequest(`/rest/v1/market_insight_custom_filters?user_id=eq.${encodeURIComponent(state.session.user.id)}&select=id,name,conditions,sort_order&order=sort_order.asc,created_at.asc`);
+        state.marketInsightCustomFilters = (rows || []).map(normalizeMarketInsightCustomFilterRow).filter(Boolean);
         state.marketInsightCustomStorageReady = true;
       } catch (error) {
         state.marketInsightCustomFilters = [];
-        state.marketInsightCustomActiveIds = [];
         state.marketInsightCustomStorageReady = false;
         state.marketInsightCustomStorageError = marketInsightCustomStorageFailure(error, "云端筛选读取");
         console.warn("市场洞察自定义筛选云端表尚未就绪。", error);
@@ -7358,7 +7377,7 @@
         state.marketInsightCustomStorageLoading = false;
       }
     }
-    async function persistMarketInsightCustomFilter(filter, isActive) {
+    async function persistMarketInsightCustomFilter(filter) {
       if (!state.session?.access_token || state.session.access_token === "local-demo") return;
       await supabaseRequest("/rest/v1/market_insight_custom_filters?on_conflict=id", {
         method:"POST",
@@ -7368,16 +7387,8 @@
           user_id:state.session.user.id,
           name:filter.name,
           conditions:filter.conditions,
-          is_active:Boolean(isActive),
           sort_order:Number(filter.sortOrder) || 0
         })
-      });
-    }
-    async function persistMarketInsightCustomFilterActive(filterId, isActive) {
-      if (!state.session?.access_token || state.session.access_token === "local-demo") return;
-      await supabaseRequest(`/rest/v1/market_insight_custom_filters?id=eq.${encodeURIComponent(filterId)}&user_id=eq.${encodeURIComponent(state.session.user.id)}`, {
-        method:"PATCH",
-        body:JSON.stringify({ is_active:Boolean(isActive) })
       });
     }
     async function deletePersistedMarketInsightCustomFilter(filterId) {
@@ -7643,7 +7654,7 @@
                 ${[5, 4, 3].map((score) => `<button class="rating-rule rating-score-button ${state.marketInsightRatingFilter === String(score) ? "active" : ""}" data-action="filterMarketInsightRating" data-rating="${score}" aria-label="${score}星，${ratingCounts[score]}只" aria-pressed="${state.marketInsightRatingFilter === String(score)}" title="${score}星股票"><span class="rating-score" aria-hidden="true">${"★".repeat(score)}</span><span class="rating-count">${ratingCounts[score]}</span></button>`).join("")}
               </div><div class="market-insight-rating-standard">5周超额收益正 · 5周乖离率正 · 30/40/50周乖离率均正 · 5周空头平仓 · 5周港股通增持。</div></div>
               <div class="market-insight-rating-filter-row market-insight-rule-filter-row"><div class="market-insight-rating-filters" role="group" aria-label="单项评定筛选，可多选">
-                ${MARKET_INSIGHT_RATING_RULES.map((rule, ruleIndex) => `<button class="rating-rule ${selectedRuleFilters.includes(ruleIndex) ? "active" : ""}" data-action="filterMarketInsightRule" data-rule-index="${ruleIndex}" aria-pressed="${selectedRuleFilters.includes(ruleIndex)}" title="${escapeHtml(rule.title)}"><span class="rating-rule-icon ${rule.inverse ? "inverse" : ""}" aria-hidden="true">${escapeHtml(rule.icon || "★")}</span><span>${escapeHtml(rule.label)}</span><span class="rating-count">${ruleCounts[ruleIndex]}</span></button>`).join("")}
+                ${renderMarketInsightRuleFilters(selectedRuleFilters, ruleCounts)}
               </div></div>
               <div class="market-insight-custom-filter-row"><div class="market-insight-rating-filters market-insight-custom-filter-list" role="group" aria-label="自定义筛选，可多选">${state.marketInsightCustomFilters.map((filter) => `<button class="rating-rule ${state.marketInsightCustomActiveIds.includes(filter.id) ? "active" : ""}" data-action="toggleMarketInsightCustomFilter" data-filter-id="${escapeHtml(filter.id)}" aria-pressed="${state.marketInsightCustomActiveIds.includes(filter.id)}" title="${escapeHtml(marketInsightCustomFilterSummary(filter))}" ${state.marketInsightCustomLoading || customStorageUnavailable ? "disabled" : ""}><span class="rating-rule-icon" aria-hidden="true">★</span><span>${escapeHtml(filter.name)}${state.marketInsightCustomActiveIds.includes(filter.id) && state.marketInsightCustomLoading ? " · 筛选中" : ""}</span></button>`).join("")}${customStatusHtml}</div></div>
               ${filterTree.length ? `<div class="market-insight-filter-tree" aria-label="筛选结果路径">${filterTree.map((item, depth) => `<div class="market-insight-filter-tree-node" style="--depth:${depth}"><strong>${escapeHtml(MARKET_INSIGHT_RATING_RULES[item.ruleIndex]?.label || "筛选条件")}</strong><span class="market-insight-filter-tree-count">${item.count}只</span></div>`).join("")}</div>` : ""}
@@ -10818,11 +10829,10 @@
         if (validationError) { state.marketInsightCustomFilterModal.error = validationError; render(); return; }
         const existing = modal.filterId ? state.marketInsightCustomFilters.find((item) => item.id === modal.filterId) : null;
         const filter = { id:modal.filterId || id("market-insight-filter"), name, conditions, sortOrder:existing?.sortOrder ?? state.marketInsightCustomFilters.length * 1000 };
-        const isActive = existing ? state.marketInsightCustomActiveIds.includes(existing.id) : true;
         state.marketInsightCustomFilterModal = { ...modal, name, conditions, saving:true, error:"" };
         render();
         try {
-          await persistMarketInsightCustomFilter(filter, isActive);
+          await persistMarketInsightCustomFilter(filter);
           state.marketInsightCustomStorageReady = true;
           state.marketInsightCustomStorageError = "";
         } catch (error) {
@@ -10946,23 +10956,11 @@
       if (action === "removeMarketInsightCustomCondition") { syncMarketInsightCustomModalFromForm(); const index = Number(event.currentTarget.dataset.index); if (state.marketInsightCustomFilterModal.conditions.length > 1) state.marketInsightCustomFilterModal.conditions.splice(index,1); render(); return; }
       if (action === "toggleMarketInsightCustomFilter") {
         const id = event.currentTarget.dataset.filterId || "";
-        const previousIds = [...state.marketInsightCustomActiveIds];
-        const nextActive = !previousIds.includes(id);
-        state.marketInsightCustomActiveIds = nextActive ? [...previousIds,id] : previousIds.filter((item) => item !== id);
+        const selected = state.marketInsightCustomActiveIds;
+        state.marketInsightCustomActiveIds = selected.includes(id) ? selected.filter(item => item !== id) : [...selected, id];
+        state.marketInsightPage = 1;
         invalidateMarketInsightCustomMetrics();
         render();
-        try {
-          await persistMarketInsightCustomFilterActive(id, nextActive);
-          state.marketInsightCustomStorageError = "";
-          render();
-        } catch (error) {
-          state.marketInsightCustomActiveIds = previousIds;
-          invalidateMarketInsightCustomMetrics();
-          state.marketInsightCustomStorageError = marketInsightCustomStorageFailure(error, "筛选状态保存");
-          render();
-          if (previousIds.length) await loadMarketInsightCustomMetrics();
-          return;
-        }
         await loadMarketInsightCustomMetrics();
         return;
       }
@@ -10992,7 +10990,7 @@
         delete state.marketInsightCache.watchlist;
         if (state.marketInsightIndexId === "watchlist") state.marketInsightRows = [];
         state.marketInsightCustomFilters = [];
-        state.marketInsightCustomActiveIds = [];
+        resetMarketInsightCustomSelection();
         state.marketInsightCustomStorageReady = false;
         state.marketInsightCustomStorageLoading = true;
         state.marketInsightCustomStorageError = "";
@@ -11286,6 +11284,10 @@
     }
 
     async function switchMainView(view) {
+      if (view === "marketInsight" && state.mainView !== "marketInsight") {
+        resetMarketInsightCustomSelection();
+        state.marketInsightPage = 1;
+      }
       if (view !== "marketInsight" || state.mainView === "marketInsight") {
         state.marketInsightDetailCode = "";
         state.marketInsightDetail = null;

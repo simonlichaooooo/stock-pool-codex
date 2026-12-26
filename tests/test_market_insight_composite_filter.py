@@ -1,4 +1,5 @@
 import pathlib
+import subprocess
 import unittest
 
 
@@ -108,11 +109,73 @@ class MarketInsightCompositeFilterTest(unittest.TestCase):
 
     def test_frontend_loads_and_mutates_persisted_custom_filters(self):
         self.assertIn("async function loadMarketInsightCustomFilters()", HTML)
-        self.assertIn("async function persistMarketInsightCustomFilter(filter, isActive)", HTML)
-        self.assertIn("async function persistMarketInsightCustomFilterActive(filterId, isActive)", HTML)
+        self.assertIn("async function persistMarketInsightCustomFilter(filter)", HTML)
         self.assertIn("async function deletePersistedMarketInsightCustomFilter(filterId)", HTML)
         self.assertIn("/rest/v1/market_insight_custom_filters", HTML)
         self.assertIn("loadMarketInsightCustomFilters()", HTML.split("async function afterProfileReady", 1)[1])
+
+    def test_saved_filters_start_unselected_and_late_results_cannot_reapply(self):
+        filters = HTML[HTML.index("const MARKET_INSIGHT_CUSTOM_METRICS"):HTML.index("const MARKET_OVERVIEW_METRIC_ORDER")]
+        actions = HTML[HTML.index("async function onAction("):HTML.index("async function loadPortfolioPerformance(")]
+        refresh = HTML[HTML.index("async function refreshMarketInsight("):HTML.index("function journalStorageKey(")]
+        subprocess.run(["node", "-"], text=True, check=True, input=filters + actions + refresh + """
+const assert = require("node:assert/strict");
+const MARKET_INSIGHT_BASE_INDEXES = [{id:"large",code:"HSLI"}];
+const state = {
+  mainView:"pool", session:{access_token:"demo",user:{id:"user"}},
+  marketInsightCustomActiveIds:["old"], marketInsightCustomRequestId:0,
+  marketInsightIndexId:"large", marketInsightCache:{large:[{rawCode:"0700",primaryIndexId:"large"}]}
+};
+const render = () => {}, loadMarketTurnover = () => {};
+let calls = 0, finish;
+async function supabaseRequest(path) {
+  if (path.startsWith("/rest/v1/market_insight_custom_filters?")) {
+    assert.ok(!path.includes("is_active"));
+    return [{id:"saved",name:"短期扩量、空头回补、超额收益",is_active:true,
+      conditions:[{metric:"turnoverExpansion",span:"d3"},{metric:"shortChange"},{metric:"excess"}]}];
+  }
+  assert.equal(path, "/rest/v1/rpc/filter_hk_market_insights");
+  calls++;
+  return new Promise(resolve => { finish = resolve; });
+}
+(async () => {
+  await loadMarketInsightCustomFilters();
+  assert.equal(state.marketInsightCustomFilters.length,1);
+  assert.deepEqual(state.marketInsightCustomActiveIds,[]);
+  await switchMainView("marketInsight");
+  assert.equal(calls,0);
+  const pending = onAction({currentTarget:{dataset:{action:"toggleMarketInsightCustomFilter",filterId:"saved"}}});
+  assert.deepEqual(state.marketInsightCustomActiveIds,["saved"]);
+  assert.equal(calls,1);
+  await switchMainView("journal");
+  await switchMainView("marketInsight");
+  finish([]);
+  await pending;
+  assert.equal(calls,1);
+  assert.deepEqual(state.marketInsightCustomActiveIds,[]);
+  assert.equal(state.marketInsightCustomLoading,false);
+  assert.equal(state.marketInsightCustomHistory,null);
+  assert.equal(state.marketInsightCustomFilters.length,1);
+  assert.equal(state.marketInsightRows[0].customFilterMatch,undefined);
+})();
+""")
+
+    def test_paired_buttons_keep_their_filter_indices_and_scores(self):
+        rules = HTML[HTML.index("function marketInsightRating(row)"):HTML.index("function marketTurnoverCell(")]
+        subprocess.run(["node", "-"], text=True, check=True, input=rules + r"""
+const assert = require("node:assert/strict");
+const escapeHtml = value => value;
+const rating = marketInsightRating({shortChange5wPct:-1, connectChange5wPct:2, turnover:{d3:-3,d10:4}});
+assert.equal(rating.score,2);
+const active = rating.rules.flatMap((match,i) => match ? [i] : []);
+const html = renderMarketInsightRuleFilters(active, rating.rules.map(Number));
+const groups = [...html.matchAll(/<div class="market-insight-rule-pair">(.*?)<\/div>/g)];
+const labels = groups.map(group => [...group[1].matchAll(/data-arrow="(.)" aria-hidden="true"><svg.*?<\/svg><\/span><span>(.+?)<\/span>/g)]
+    .map(([,icon,label]) => icon + label));
+assert.deepEqual(labels, [["↗空头平仓","↘空头加空"],["↗港股通增持","↘港股通减持"],
+    ["↗3日扩量","↘3日缩量"],["↗10日扩量","↘10日缩量"]]);
+assert.deepEqual([...html.matchAll(/data-rule-index="(\d+)" aria-pressed="true"/g)].map(m=>Number(m[1])), [3,4,9,8]);
+""")
 
     def test_rating_copy_and_motto_are_in_requested_rows(self):
         view = HTML.split("function renderMarketInsightView()", 1)[1].split(
