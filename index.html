@@ -4373,11 +4373,9 @@
     html[data-theme]:not([data-theme="glacier"]) .market-insight-table tbody tr:has(+ .watch-notes-row:hover) > td.sticky-col { background:color-mix(in srgb,var(--theme-hover) 76%,var(--brand-soft)) !important; }
     .watch-note { position:sticky; left:var(--stock-name-width,0px); width:calc(100cqi - var(--stock-name-width,0px)); display:flex; align-items:center; gap:12px; padding:6px 12px; }
     .watch-note + .watch-note { border-top:1px dashed var(--soft); }
-    .watch-note-text { display:flex; align-items:baseline; gap:10px; min-width:0; flex:1; color:var(--text); font-size:13px; line-height:1.6; }
-    .watch-note-text strong { flex:none; color:var(--brand-strong); font-size:12px; }
-    .watch-note-text span { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .watch-note-text { min-width:0; flex:1; color:var(--brand); font-size:13px; font-style:italic; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
     .watch-note-actions { margin-left:auto; display:flex; align-items:center; gap:4px; white-space:nowrap; }
-    .watch-note-actions time { margin-right:8px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+    .watch-note-text time { margin-left:8px; font-size:11px; font-style:normal; white-space:nowrap; color:color-mix(in srgb,var(--muted) 75%,transparent); font-variant-numeric:tabular-nums; }
     .watch-note-actions button { min-height:26px; padding:0 8px; font-size:12px; color:var(--brand-strong); background:transparent; border-color:transparent; box-shadow:none; }
     .watch-note-actions button:hover { background:var(--panel); border-color:var(--line); }
     .watch-note-actions button.danger { color:var(--gain); }
@@ -7091,9 +7089,8 @@
       const buttons = `data-action="marketInsightWatchNote" data-code="${escapeHtml(code)}"`;
       return `<tr class="watch-notes-row"><td class="watch-notes" colspan="10">${(notes.length ? notes : [null]).map(note => `
         <div class="watch-note">
-          ${note ? `<div class="watch-note-text"><strong>备注</strong><span>${escapeHtml(note.text)}</span></div>` : ""}
+          ${note ? `<div class="watch-note-text">${escapeHtml(note.text)}<time datetime="${note.date}" title="${note.date}">${note.date.startsWith(year + "-") ? note.date.slice(5) : note.date}</time></div>` : ""}
           <div class="watch-note-actions">
-            ${note ? `<time datetime="${note.date}" title="${note.date}">${note.date.startsWith(year + "-") ? note.date.slice(5) : note.date}</time>` : ""}
             <button ${buttons} data-mode="add">+ 添加</button>
             ${note ? `<button ${buttons} data-mode="edit" data-note-id="${escapeHtml(note.id)}">编辑</button>
               <button class="danger" ${buttons} data-mode="delete" data-note-id="${escapeHtml(note.id)}">删除</button>` : ""}
