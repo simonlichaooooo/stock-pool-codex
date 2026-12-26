@@ -12,7 +12,7 @@ def block(start, end):
 SCRIPT = """
 const assert = require('node:assert/strict');
 const MARKET_INSIGHT_WATCHLIST_STORAGE_PREFIX = 'watch.';
-const state = {session:{user:{id:'one'}},marketInsightCache:{},marketInsightWatchlistCodes:[]};
+const state = {session:{user:{id:'one'},access_token:'local-demo'},marketInsightWatchlistRevision:0,marketInsightCache:{},marketInsightWatchlistCodes:[]};
 const storage = new Map();
 const localStorage = {
     getItem(key) { return storage.get(key); },
@@ -25,14 +25,14 @@ const localStorage = {
 ) + """
 function save(mode, text='', index=0) {
     const notes = state.marketInsightWatchlistNotes['0700'] || [];
-    saveMarketInsightWatchChange('0700', mode, text, notes[index], notes);
+    return saveMarketInsightWatchChange('0700', mode, text, notes[index], notes);
 }
 """
 
 
 class WatchNotesTests(unittest.TestCase):
     def run_script(self, script):
-        subprocess.run(["node", "-"], input=SCRIPT + script, text=True, check=True)
+        subprocess.run(["node", "-"], input=SCRIPT + "(async()=>{\n" + script + "\n})().catch(e=>{console.error(e);process.exitCode=1});", text=True, check=True)
 
     def test_stock_name_spans_both_rows(self):
         view = block("function renderMarketInsightView()", "function applyMarketInsightSnapshot")
@@ -48,9 +48,9 @@ writeJson('watch.one', ['9988','9988']);
 loadMarketInsightWatchlist();
 assert.deepEqual(state.marketInsightWatchlistCodes, ['9988']);
 assert.match(renderMarketInsightWatchNotes('9988'), /暂无备注/);
-save('watch', 'first');
-save('add', 'second');
-save('edit', '<script>', 1);
+await save('watch', 'first');
+await save('add', 'second');
+await save('edit', '<script>', 1);
 state.session.user.id = 'two';
 loadMarketInsightWatchlist();
 assert.deepEqual(state.marketInsightWatchlistCodes, []);
@@ -60,12 +60,12 @@ loadMarketInsightWatchlist();
 assert.deepEqual(state.marketInsightWatchlistCodes, ['9988','0700']);
 assert.deepEqual(state.marketInsightWatchlistNotes['0700'].map(n=>n.text), ['second','<script>']);
 assert.ok(renderMarketInsightWatchNotes('0700').includes('&lt;script&gt;'));
-save('delete');
+await save('delete');
 assert.equal(state.marketInsightWatchlistNotes['0700'].length, 1);
-save('delete');
+await save('delete');
 assert.ok(isMarketInsightWatchlisted('0700'));
-save('add', 'another');
-save('remove');
+await save('add', 'another');
+await save('remove');
 assert.deepEqual(readMarketInsightWatchlist().codes, ['9988']);
 assert.equal(readMarketInsightWatchlist().notes['0700'], undefined);
 """)
@@ -73,10 +73,10 @@ assert.equal(readMarketInsightWatchlist().notes['0700'], undefined);
     def test_dates_and_empty_first_note(self):
         self.run_script("""
 loadMarketInsightWatchlist();
-save('watch');
+await save('watch');
 assert.ok(isMarketInsightWatchlisted('0700'));
 assert.match(renderMarketInsightWatchNotes('0700'), /data-mode="add"/);
-save('add', 'today');
+await save('add', 'today');
 const today = localDateTimeMinuteValue().slice(0,10);
 assert.ok(renderMarketInsightWatchNotes('0700').includes('>'+today.slice(5)+'</time>'));
 const saved = readMarketInsightWatchlist();
@@ -84,20 +84,110 @@ const previous = (new Date().getFullYear()-1)+'-12-31';
 saved.notes['0700'][0].date=previous;
 writeJson('watch.one', saved);
 loadMarketInsightWatchlist();
-save('edit', 'new text');
+await save('edit', 'new text');
 assert.ok(renderMarketInsightWatchNotes('0700').includes('>'+previous+'</time>'));
 """)
 
     def test_storage_failure_and_stale_tab(self):
         self.run_script("""
 loadMarketInsightWatchlist();
-save('watch', 'original');
+await save('watch', 'original');
 const saved = readMarketInsightWatchlist();
 saved.notes['0700'][0].text='updated elsewhere';
 writeJson('watch.one', saved);
-assert.throws(()=>save('remove'), /其他页面/);
+await assert.rejects(save('remove'), /其他页面/);
 loadMarketInsightWatchlist();
 localStorage.setItem = () => { throw Error('quota'); };
-assert.throws(()=>save('delete'), /保存失败/);
+await assert.rejects(save('delete'), /保存失败/);
 assert.equal(state.marketInsightWatchlistNotes['0700'][0].text,'updated elsewhere');
+""")
+
+    def test_sync_merges_legacy_and_does_not_resurrect_deleted_notes(self):
+        self.run_script("""
+state.session.access_token = 'online';
+let db = {revision:3,codes:['0700','9988'],notes:{'0700':[
+    {id:'shared',text:'cloud',date:'2025-03-11'}
+]}};
+let writes=0, conflict=false;
+global.supabaseRequest = async (path, options={})=>{
+    if (!options.method) return db ? [structuredClone(db)] : [];
+    writes++;
+    const body=JSON.parse(options.body);
+    if (!db) {
+        assert.equal(options.method,'POST');
+        assert.equal(body.user_id,state.session.user.id);
+    } else {
+        assert.equal(options.method,'PATCH');
+        assert.ok(path.includes('revision=eq.'+db.revision));
+        if(conflict) return [];
+    }
+    db={...body,revision:(db?.revision||0)+1};
+    return [structuredClone(db)];
+};
+writeJson('watch.one',{codes:['0700','0001'],notes:{'0700':[
+    {id:'old',text:'old note',date:'2024-01-02'},
+    {id:'shared',text:'stale',date:'2025-03-11'}
+]}});
+loadMarketInsightWatchlist();
+assert.ok(await syncMarketInsightWatchlist());
+assert.deepEqual(db.codes,['0700','9988','0001']);
+assert.deepEqual(db.notes['0700'].map(n=>n.text),['cloud','old note']);
+assert.equal(db.notes['0700'][1].date,'2024-01-02');
+assert.equal(writes,1);
+await syncMarketInsightWatchlist();
+assert.equal(writes,1);
+await save('edit','edited',1);
+assert.equal(db.notes['0700'][1].text,'edited');
+const cache=storage.get('watch.one');
+await save('delete','',1);
+storage.set('watch.one',cache);
+loadMarketInsightWatchlist();
+await syncMarketInsightWatchlist();
+assert.equal(state.marketInsightWatchlistNotes['0700'].length,1);
+assert.equal(db.notes['0700'].length,1);
+await save('remove');
+assert.ok(!db.codes.includes('0700'));
+assert.equal(db.notes['0700'],undefined);
+storage.clear();
+await syncMarketInsightWatchlist();
+assert.deepEqual(state.marketInsightWatchlistCodes,['9988','0001']);
+db=null;
+state.marketInsightWatchlistRevision=0;
+state.session.user.id='two';
+loadMarketInsightWatchlist();
+await save('watch','first');
+assert.equal(db.notes['0700'][0].text,'first');
+conflict=true;
+await assert.rejects(save('edit','stale'),/其他设备/);
+assert.equal(state.marketInsightWatchlistNotes['0700'][0].text,'first');
+conflict=false;
+localStorage.setItem=()=>{throw Error('quota')};
+await save('add','second');
+assert.equal(state.marketInsightWatchlistNotes['0700'][0].text,'second');
+assert.equal(db.notes['0700'][0].text,'second');
+""")
+
+    def test_no_local_only_success_and_no_stale_account_import(self):
+        self.run_script("""
+state.session.access_token = 'online';
+writeJson('watch.one',['0700']);
+loadMarketInsightWatchlist();
+global.supabaseRequest=async()=>{throw Error('PGRST205')};
+await assert.rejects(save('add','missing'),/market-insight-watchlists.sql/);
+assert.deepEqual(readJson('watch.one'),['0700']);
+global.supabaseRequest=async(path,options)=>{
+    if(options) throw Error('offline');
+    return [];
+};
+await assert.rejects(save('add','offline'),/同步失败/);
+assert.deepEqual(readJson('watch.one'),['0700']);
+let finish;
+global.supabaseRequest = ()=>new Promise(resolve=>{finish=resolve});
+const pending=syncMarketInsightWatchlist();
+state.session.user.id='two';
+loadMarketInsightWatchlist();
+finish([{revision:2,codes:['9988'],notes:{}}]);
+assert.equal(await pending,false);
+assert.deepEqual(state.marketInsightWatchlistCodes,[]);
+assert.equal(storage.has('watch.two'),false);
 """)

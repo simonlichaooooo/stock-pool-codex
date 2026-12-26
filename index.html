@@ -4376,7 +4376,8 @@
     dialog.watch-note-dialog { padding:0; color:var(--text); width:min(460px,calc(100vw - 32px)); }
     .watch-note-dialog::backdrop { background:rgba(23,45,75,.32); backdrop-filter:blur(4px); }
     .watch-note-dialog textarea { line-height:1.6; min-height:112px; }
-    .watch-note-dialog small { color:var(--muted); }
+    .watch-note-dialog small, .watch-sync-status { color:var(--muted); }
+    .watch-sync-status { margin-inline:5px; font-size:11px; }
     .watch-note-dialog [role="alert"] { font-size:13px; color:#ad3027; }
     .watch-note-dialog .note-preview { white-space:pre-wrap; overflow-wrap:anywhere; max-height:30vh; overflow:auto; }
     .watch-note-dialog .danger-primary { color:white; background:#ad3027; border-color:#ad3027; }
@@ -5089,6 +5090,8 @@
       marketInsightSearch: "",
       marketInsightWatchlistCodes: [],
       marketInsightWatchlistNotes: {},
+      marketInsightWatchlistError: "",
+      marketInsightWatchlistRevision: 0,
       portfolios: [],
       activePortfolioId: "",
       portfolioModal: null,
@@ -6957,15 +6960,16 @@
       return `${MARKET_INSIGHT_WATCHLIST_STORAGE_PREFIX}${state.session?.user?.id || "guest"}`;
     }
 
-    function readMarketInsightWatchlist() {
-      const saved = readJson(marketInsightWatchlistStorageKey(), []);
+    function readMarketInsightWatchlist(saved = readJson(marketInsightWatchlistStorageKey(), [])) {
       // Older versions stored just the list of stock codes.
       const rawCodes = Array.isArray(saved) ? saved : saved.codes;
       const codes = [...new Set((Array.isArray(rawCodes) ? rawCodes : []).map(String).filter(code => /^\d{1,5}$/.test(code)).map(code => code.padStart(4, "0")))];
       const notes = {};
       for (const code of codes) {
         const entries = saved.notes?.[code];
-        if (Array.isArray(entries)) notes[code] = entries.filter(note => note?.id && typeof note.text === "string" && /^\d{4}-\d{2}-\d{2}$/.test(note.date));
+        if (Array.isArray(entries)) notes[code] = entries
+          .filter(note => typeof note?.id === "string" && typeof note.text === "string" && typeof note.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(note.date))
+          .map(({ id, text, date }) => ({ id, text, date }));
       }
       return { codes, notes };
     }
@@ -6976,6 +6980,83 @@
       state.marketInsightWatchlistCodes = codes;
       delete state.marketInsightCache.watchlist;
       if (state.marketInsightIndexId === "watchlist") state.marketInsightRows = marketInsightConstituents("watchlist", state.marketInsightSnapshot);
+    }
+
+    // A cached cloud copy must never be imported again after a remote deletion.
+    function mergeLegacyWatchlist(cloud, local) {
+      for (const code of local.codes) {
+        if (!cloud.codes.includes(code)) cloud.codes.push(code);
+        const entries = cloud.notes[code] || [];
+        const known = new Set(entries.map(note => note.id));
+        const added = (local.notes[code] || []).filter(note => !known.has(note.id));
+        if (added.length) cloud.notes[code] = [...entries, ...added].sort((a,b) => b.date.localeCompare(a.date));
+      }
+    }
+
+    function watchlistCloudError(error) {
+      if (/PGRST205|42P01|schema cache/i.test(error.message)) return "自选云端表尚未配置，请执行 market-insight-watchlists.sql 后重试。";
+      if (/23505/.test(error.message)) return "自选已在其他设备更新，请刷新后重试。";
+      if (/^自选已在|登录已过期/.test(error.message)) return error.message;
+      return "自选云端同步失败，请检查网络或登录状态后重试。";
+    }
+
+    async function writeCloudWatchlist(userId, saved, revision) {
+      const path = "/rest/v1/market_insight_watchlists";
+      const filter = revision ? `?user_id=eq.${encodeURIComponent(userId)}&revision=eq.${revision}` : "";
+      const rows = await supabaseRequest(path + filter, {
+        method:revision ? "PATCH" : "POST",
+        prefer:"return=representation",
+        body:JSON.stringify(revision ? saved : { user_id:userId, ...saved })
+      });
+      if (!rows?.[0]?.revision) throw new Error("自选已在其他设备更新，请刷新后重试。");
+      return rows[0];
+    }
+
+    function acceptCloudWatchlist(key, row) {
+      if (key !== marketInsightWatchlistStorageKey() || row.revision < state.marketInsightWatchlistRevision) return;
+      const saved = readMarketInsightWatchlist(row);
+      state.marketInsightWatchlistRevision = row.revision;
+      state.marketInsightWatchlistError = "";
+      loadMarketInsightWatchlist(saved);
+      try {
+        writeJson(key, { ...saved, cloudRevision:row.revision });
+      } catch {
+        // A full browser cache does not undo a confirmed cloud write.
+        try { localStorage.removeItem(key); } catch {}
+      }
+    }
+
+    let watchlistSync = null;
+    async function syncMarketInsightWatchlist() {
+      if (state.session?.access_token === "local-demo") return true;
+      const userId = state.session?.user?.id;
+      if (!userId) return false;
+      const key = marketInsightWatchlistStorageKey();
+      if (watchlistSync?.key === key) return watchlistSync.promise;
+      const promise = (async () => {
+        try {
+          const rows = await supabaseRequest(`/rest/v1/market_insight_watchlists?user_id=eq.${encodeURIComponent(userId)}&select=codes,notes,revision&limit=1`);
+          if (key !== marketInsightWatchlistStorageKey()) return false;
+          let row = rows[0] || { codes:[], notes:{}, revision:0 };
+          const cached = readJson(key, []);
+          if (cached.cloudRevision === undefined) {
+            const local = readMarketInsightWatchlist(cached);
+            if (local.codes.length) {
+              const merged = readMarketInsightWatchlist(row);
+              mergeLegacyWatchlist(merged, local);
+              row = await writeCloudWatchlist(userId, merged, row.revision);
+            }
+          }
+          acceptCloudWatchlist(key, row);
+          return key === marketInsightWatchlistStorageKey();
+        } catch (error) {
+          if (key === marketInsightWatchlistStorageKey()) state.marketInsightWatchlistError = watchlistCloudError(error);
+          return false;
+        }
+      })();
+      watchlistSync = { key, promise };
+      try { return await promise; }
+      finally { if (watchlistSync?.promise === promise) watchlistSync = null; }
     }
 
     function isMarketInsightWatchlisted(rawCode) {
@@ -7020,7 +7101,7 @@
             ? mode === "delete" ? `<div class="note-preview">${escapeHtml(note.text)}</div><small>删除这条备注后，股票仍保留在自选中。</small>`
               : `<div>确定移出自选吗？${notes.length ? `这只股票的 ${notes.length} 条备注也将删除，无法恢复。` : ""}</div>`
             : `<label class="field"><span>备注${mode === "watch" ? "（选填）" : ""}</span><textarea rows="4" autofocus placeholder="记下关注理由或下次要跟踪的变化" ${mode === "watch" ? "" : "required"}></textarea></label>
-              <small>备注仅保存在当前浏览器中。</small>`}
+              <small>${state.session?.access_token === "local-demo" ? "本地演示模式" : "自选和备注将保存到当前账号，可跨设备查看。"}</small>`}
           <div role="alert" hidden></div>
         </div>
         <div class="simple-modal-foot"><button type="button" ${removing ? "autofocus" : ""}>取消</button><button class="${removing ? "danger-primary" : "primary"}" type="submit">${submit}</button></div>
@@ -7029,7 +7110,9 @@
       if (input && note) input.value = note.text;
       dialog.querySelectorAll('button[type="button"]').forEach(button => button.onclick = () => dialog.close());
       dialog.onclose = () => dialog.remove();
-      dialog.onsubmit = event => {
+      const submitButton = dialog.querySelector('[type="submit"]');
+      dialog.oncancel = event => { if (submitButton.disabled) event.preventDefault(); };
+      dialog.onsubmit = async event => {
         event.preventDefault();
         const text = input?.value.trim() || "";
         const error = dialog.querySelector('[role="alert"]');
@@ -7040,11 +7123,21 @@
           return;
         }
         if (key !== marketInsightWatchlistStorageKey()) return dialog.close();
+        if (submitButton.disabled) return;
+        const busy = saving => {
+          dialog.querySelectorAll("button, textarea").forEach(control => control.disabled = saving);
+          submitButton.textContent = saving ? "保存中…" : submit;
+        };
+        busy(true);
+        error.hidden = true;
         try {
-          saveMarketInsightWatchChange(code, mode, text, note, notes);
+          await saveMarketInsightWatchChange(code, mode, text, note, notes);
         } catch (err) {
-          error.textContent = err.message || "保存失败，请检查浏览器存储空间。";
+          if (key !== marketInsightWatchlistStorageKey()) return dialog.close();
+          busy(false);
+          error.textContent = "未保存。" + err.message;
           error.hidden = false;
+          renderMarketInsightWatchChange();
           return;
         }
         dialog.close();
@@ -7054,8 +7147,14 @@
       dialog.showModal();
     }
 
-    function saveMarketInsightWatchChange(code, mode, text, note, previousNotes) {
-      const saved = readMarketInsightWatchlist();
+    async function saveMarketInsightWatchChange(code, mode, text, note, previousNotes) {
+      const key = marketInsightWatchlistStorageKey();
+      const demo = state.session?.access_token === "local-demo";
+      if (!demo && !(await syncMarketInsightWatchlist())) throw new Error(state.marketInsightWatchlistError || "请重新登录。");
+      if (key !== marketInsightWatchlistStorageKey()) throw new Error("登录已过期，请重新登录。");
+      const saved = demo ? readMarketInsightWatchlist() : readMarketInsightWatchlist({
+        codes:state.marketInsightWatchlistCodes, notes:state.marketInsightWatchlistNotes
+      });
       const notes = saved.notes[code] || [];
       const alreadyWatched = saved.codes.includes(code);
       if (alreadyWatched === (mode === "watch") || JSON.stringify(notes) !== JSON.stringify(previousNotes)) {
@@ -7070,12 +7169,20 @@
         else if (mode === "edit") saved.notes[code] = notes.map(item => item.id === note.id ? { ...item, text } : item);
         else if (text) saved.notes[code] = [{ id:id("watch-note"), text, date:localDateTimeMinuteValue().slice(0, 10) }, ...notes];
       }
-      try {
-        writeJson(marketInsightWatchlistStorageKey(), saved);
-      } catch {
-        throw new Error("保存失败，请检查浏览器存储空间后重试。");
+      if (demo) {
+        try { writeJson(key, saved); }
+        catch { throw new Error("保存失败，请检查浏览器存储空间后重试。"); }
+        loadMarketInsightWatchlist(saved);
+        return;
       }
-      loadMarketInsightWatchlist(saved);
+      try {
+        const row = await writeCloudWatchlist(state.session.user.id, saved, state.marketInsightWatchlistRevision);
+        acceptCloudWatchlist(key, row);
+      } catch (error) {
+        const message = watchlistCloudError(error);
+        if (key === marketInsightWatchlistStorageKey()) state.marketInsightWatchlistError = message;
+        throw new Error(message);
+      }
     }
 
     function renderMarketInsightWatchChange() {
@@ -7565,9 +7672,12 @@
             <label class="market-insight-search"><span class="market-insight-search-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="m15.5 15.5 5 5"></path></svg></span><input type="search" data-input="marketInsightSearch" value="${escapeHtml(state.marketInsightSearch)}" placeholder="搜索股票名称或代码" aria-label="搜索股票名称或代码">${query && !searchedRows.length && globalMatches.length ? `<div class="market-insight-search-results">${globalMatches.map((item) => `<button data-action="selectMarketInsightSearchResult" data-index-id="${item.indexId}" data-query="${escapeHtml(item.rawCode)}"><span title="${escapeHtml(marketInsightNameTitle(item))}">${escapeHtml(item.name)} · ${escapeHtml(item.code)}</span><small>${escapeHtml(item.indexName)}</small></button>`).join("")}</div>` : ""}</label>
             <div class="market-insight-index-tabs" role="tablist" aria-label="选择指数">${MARKET_INSIGHT_INDEXES.map((item) => `<button class="${item.id === index.id ? "active" : ""}" data-action="selectMarketInsightIndex" data-index-id="${item.id}" ${state.marketInsightLoading ? "disabled" : ""}>${escapeHtml(item.name)}</button>`).join("")}</div>
             <button class="primary stock-add-button market-insight-refresh" data-action="refreshMarketInsight" ${state.marketInsightLoading ? "disabled" : ""}><span class="market-insight-refresh-icon" aria-hidden="true">↻</span>${state.marketInsightLoading ? "刷新中…" : "刷新数据"}</button>
+            ${index.id === "watchlist" && !state.marketInsightWatchlistError && state.marketInsightWatchlistRevision > 0 && !state.marketInsightLoading
+              ? '<small class="watch-sync-status" role="status">自选和备注已同步至云端</small>' : ""}
             <div class="market-insight-rating-motto" aria-label="别研究太细，跟着炒就行，勤翻面，别骄傲！！！"><span aria-hidden="true">别研究太<b class="market-insight-rating-motto-accent">细</b>，<b class="market-insight-rating-motto-accent">跟</b>着炒就行，<b class="market-insight-rating-motto-accent">勤</b>翻面，<b class="market-insight-rating-motto-accent">别</b>骄傲<span class="market-insight-rating-motto-exclamation">!!!</span></span></div>
           </div>
         </section>
+        ${index.id === "watchlist" && state.marketInsightWatchlistError ? `<div class="simple-modal-error" role="alert">${escapeHtml(state.marketInsightWatchlistError)} 当前显示上次保存的自选。<button data-action="refreshMarketInsight">重试同步</button></div>` : ""}
         <section class="market-insight-rating-panel">
           <div class="market-insight-custom-filter-actions"><button class="market-insight-custom-action add" data-action="openMarketInsightCustomFilter" ${state.marketInsightCustomLoading || customStorageUnavailable ? "disabled" : ""}>+ 添加筛选</button><button class="market-insight-custom-action" data-action="openMarketInsightCustomManager" ${!state.marketInsightCustomFilters.length || state.marketInsightCustomLoading || customStorageUnavailable ? "disabled" : ""}>修改</button></div>
           <div class="market-insight-rating-main"><div class="market-insight-rating-filter-groups">
@@ -7708,6 +7818,13 @@
       if (state.marketInsightLoading) return;
       loadMarketTurnover(force);
       const indexId = state.marketInsightIndexId;
+      if (indexId === "watchlist" || force) {
+        state.marketInsightLoading = true;
+        render();
+        await syncMarketInsightWatchlist();
+        state.marketInsightLoading = false;
+        if (state.marketInsightIndexId !== indexId || !state.session) return;
+      }
       if (state.marketInsightCustomActiveIds.length) invalidateMarketInsightCustomMetrics();
       if (state.marketInsightCache[indexId]?.length && !force) {
         state.marketInsightRows = state.marketInsightCache[indexId];
@@ -10908,6 +11025,9 @@
         state.stocks = [];
         state.marketInsightWatchlistCodes = [];
         state.marketInsightWatchlistNotes = {};
+        state.marketInsightWatchlistRevision = 0;
+        state.marketInsightWatchlistError = "";
+        watchlistSync = null;
         delete state.marketInsightCache.watchlist;
         if (state.marketInsightIndexId === "watchlist") state.marketInsightRows = [];
         state.marketInsightCustomFilters = [];
@@ -13719,6 +13839,7 @@
       loadMarketInsightWatchlist();
       const stocksReady = initialStocksPromise || loadStocks();
       const auxiliaryReady = Promise.allSettled([
+        syncMarketInsightWatchlist(),
         loadPortfolios(),
         loadJournals(),
         loadMarketInsightCustomFilters()
