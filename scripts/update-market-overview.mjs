@@ -159,9 +159,9 @@ snapshot.constituents.indexes.stockconnect = {
   }).sort((a, b) => a.code.localeCompare(b.code))
 };
 // Use one comparison date across the universe. A holiday can move a report
-// within the comparison week, but a long gap is not a five-week change.
-function comparisonRows(rows, dateField, asOf) {
-  const cutoff = new Date(asOf).getTime() - 35 * DAY_MS;
+// within the comparison week, but a long gap is not a valid comparison.
+function comparisonRows(rows, dateField, asOf, weeks = 5) {
+  const cutoff = new Date(asOf).getTime() - weeks * 7 * DAY_MS;
   const target = new Date(cutoff).toISOString().slice(0, 10);
   const day = rows.findLast(row => row[dateField] <= target)?.[dateField];
   if (!day || cutoff - new Date(day).getTime() >= 7 * DAY_MS) return new Map();
@@ -219,7 +219,9 @@ const trackedReport = shortReport.filter(row => tracked.has(row.stock_code));
 const shortLatestByCode = new Map(shortRows.filter(row => row.report_date === shortDate).map(row => [row.stock_code, row]));
 const shortPrevious = comparisonRows(shortRows, "report_date", shortDate);
 const comparisonDate = shortPrevious.values().next().value?.report_date ?? null;
-const capitalStart = new Date(Date.parse(comparisonDate || shortDate) - 62 * DAY_MS).toISOString().slice(0,10);
+const shortPrevious10w = comparisonRows(shortRows, "report_date", shortDate, 10);
+const comparisonDate10w = shortPrevious10w.values().next().value?.report_date ?? null;
+const capitalStart = new Date(Date.parse(comparisonDate10w || comparisonDate || shortDate) - 62 * DAY_MS).toISOString().slice(0,10);
 const classHistory = groupBy(await fetchRows("hk_issued_shares_official",
   `select=stock_code,effective_date,source_priority,issued_shares_ex_treasury,share_class,parser_version&effective_date=gte.${capitalStart}&effective_date=lte.${shortDate}&order=stock_code.asc,effective_date.asc,source_priority.asc,share_class.asc`), "stock_code");
 const byCode = {};
@@ -245,13 +247,14 @@ for (const row of trackedReport) {
     issuedShares:ratio === null ? null : issued, quality:ratio === null ? "missing_denominator" : row.ratio_quality, ratio,
     previousShares:prior === null ? null : previous.short_shares,
     previousIssuedShares:prior === null ? null : previous.issued_shares,
+    change10w:shortChange(ratio, verifiedShortRatio(shortPrevious10w.get(row.stock_code), history)),
     change5w:shortChange(ratio, prior)
   };
 }
 if (trackedReport.length < 100 || validRatios < trackedReport.length * .8) {
   throw new Error(`Incomplete SFC ratios: ${validRatios}/${trackedReport.length} on ${shortDate}`);
 }
-snapshot.shortPositions = { asOf:shortDate, comparisonDate, ratiosIncluded:true, sourceUrl:snapshot.shortPositions.sourceUrl,
+snapshot.shortPositions = { asOf:shortDate, comparisonDate, comparisonDate10w, ratiosIncluded:true, sourceUrl:snapshot.shortPositions.sourceUrl,
   reportUrl:shortReport[0].source_url, byCode };
 console.log(`SFC ${shortDate}: ${validRatios}/${trackedReport.length} ratios, ${shortReport.length} reports`);
 const currentUniverseRows = [...latestWeeklyByIndexAndCode.values()].map((row) => {

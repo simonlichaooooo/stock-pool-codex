@@ -6418,16 +6418,17 @@
       return shortShares >= 0 && issuedShares > 0 ? shortShares / issuedShares * 100 : null;
     }
 
+    function marketInsightShortChangeLine(value, weeks) {
+      const change = value == null || value === "" ? NaN : Number(value);
+      const direction = change > 0 ? "追空" : change < 0 ? "平仓" : "持平";
+      const cls = change > 0 ? "increase" : change < 0 ? "decrease" : "";
+      const magnitude = change !== 0 && Math.abs(change) < 0.005 ? "&lt;0.005" : Math.abs(change).toFixed(2);
+      const text = Number.isFinite(change) ? `${direction} ${magnitude}%` : "变化 --";
+      return `<small class="market-insight-holding-change ${cls}">${weeks}周${text}</small>`;
+    }
+
     function marketInsightShortChangeCell(row, shortRatio, star = false) {
-      const change = row.shortChange5wPct === null || row.shortChange5wPct === undefined || row.shortChange5wPct === "" ? NaN : Number(row.shortChange5wPct);
-      let changeText = "5周变化 --", changeClass = "";
-      if (Number.isFinite(change)) {
-        const formatted = `${change !== 0 && Math.abs(change) < 0.005 ? "&lt;0.005" : Math.abs(change).toFixed(2)}%`;
-        if (change > 0) { changeText = `5周追空 ${formatted}`; changeClass = "increase"; }
-        else if (change < 0) { changeText = `5周平仓 ${formatted}`; changeClass = "decrease"; }
-        else changeText = "5周持平 0.00%";
-      }
-      return `<td data-label="空头持仓比例" class="num market-insight-metric"><div><span>${Number.isFinite(shortRatio) ? `${marketInsightRuleStar(star, "5周空头平仓")}${shortRatio.toFixed(2)}%` : "--"}</span><small class="market-insight-holding-change ${changeClass}">${changeText}</small></div></td>`;
+      return `<td data-label="空头持仓比例" class="num market-insight-metric"><div><span>${Number.isFinite(shortRatio) ? `${marketInsightRuleStar(star, "5周空头平仓")}${shortRatio.toFixed(2)}%` : "--"}</span>${marketInsightShortChangeLine(row.shortChange5wPct, 5)}${marketInsightShortChangeLine(row.shortChange10wPct, 10)}</div></td>`;
     }
 
     function marketInsightConnectChangeCell(row, connectRatio, star = false) {
@@ -6972,8 +6973,9 @@
       const rawCodes = Array.isArray(saved) ? saved : saved.codes;
       const codes = [...new Set((Array.isArray(rawCodes) ? rawCodes : []).map(String).filter(code => /^\d{1,5}$/.test(code)).map(code => code.padStart(4, "0")))];
       const notes = {};
-      for (const code of codes) {
-        const entries = saved.notes?.[code];
+      for (const code of Object.keys(saved.notes || {})) {
+        if (!/^\d{4,5}$/.test(code)) continue;
+        const entries = saved.notes[code];
         if (Array.isArray(entries)) notes[code] = entries
           .filter(note => typeof note?.id === "string" && typeof note.text === "string" && typeof note.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(note.date))
           .map(({ id, text, date }) => ({ id, text, date }));
@@ -6991,8 +6993,8 @@
 
     // A cached cloud copy must never be imported again after a remote deletion.
     function mergeLegacyWatchlist(cloud, local) {
-      for (const code of local.codes) {
-        if (!cloud.codes.includes(code)) cloud.codes.push(code);
+      cloud.codes = [...new Set([...cloud.codes, ...local.codes])];
+      for (const code of Object.keys(local.notes)) {
         const entries = cloud.notes[code] || [];
         const known = new Set(entries.map(note => note.id));
         const added = (local.notes[code] || []).filter(note => !known.has(note.id));
@@ -7106,8 +7108,8 @@
           <strong>${escapeHtml(row.name)} · ${escapeHtml(row.code)}</strong>
           ${removing
             ? mode === "delete" ? `<div class="note-preview">${escapeHtml(note.text)}</div><small>删除这条备注后，股票仍保留在自选中。</small>`
-              : `<div>确定移出自选吗？${notes.length ? `这只股票的 ${notes.length} 条备注也将删除，无法恢复。` : ""}</div>`
-            : `<label class="field"><span>备注${mode === "watch" ? "（选填）" : ""}</span><textarea rows="4" autofocus placeholder="记下关注理由或下次要跟踪的变化" ${mode === "watch" ? "" : "required"}></textarea></label>
+              : `<div>确定移出自选吗？${notes.length ? `已有的 ${notes.length} 条备注会保留，重新加入后可查看。` : ""}</div>`
+            : `${mode === "watch" && notes.length ? `<small>已保留 ${notes.length} 条备注，加入后可查看。</small>` : ""}<label class="field"><span>备注${mode === "watch" ? "（选填）" : ""}</span><textarea rows="4" autofocus placeholder="记下关注理由或下次要跟踪的变化" ${mode === "watch" ? "" : "required"}></textarea></label>
               <small>${state.session?.access_token === "local-demo" ? "本地演示模式" : "自选和备注将保存到当前账号，可跨设备查看。"}</small>`}
           <div role="alert" hidden></div>
         </div>
@@ -7169,7 +7171,6 @@
       }
       if (mode === "remove") {
         saved.codes = saved.codes.filter(item => item !== code);
-        delete saved.notes[code];
       } else {
         if (mode === "watch") saved.codes.push(code);
         if (mode === "delete") saved.notes[code] = notes.filter(item => item.id !== note.id);
@@ -7223,6 +7224,7 @@
       if (["v5", "v30", "v40", "v50"].includes(key)) return numeric(row.biasMetrics?.[`ma${key.slice(1)}`]?.speed);
       if (key === "shortRatio") return numeric(marketInsightShortRatio(row));
       if (key === "shortChange5w") return numeric(row.shortChange5wPct);
+      if (key === "shortChange10w") return numeric(row.shortChange10wPct);
       if (key === "connectRatio") return numeric(marketInsightConnectRatio(row));
       if (key === "connectChange5w") return numeric(row.connectChange5wPct);
       if (key === "marketCap") return numeric(row.latestMarketCapCny);
@@ -7243,7 +7245,7 @@
         if (!aValid && !bValid) return a.order - b.order;
         if (!aValid) return 1;
         if (!bValid) return -1;
-        if (key === "shortChange5w" && ["cover", "add"].includes(dir)) {
+        if (["shortChange5w", "shortChange10w"].includes(key) && ["cover", "add"].includes(dir)) {
           const category = (value) => dir === "cover" ? (value < 0 ? 0 : value === 0 ? 1 : 2) : (value > 0 ? 0 : value === 0 ? 1 : 2);
           const categoryDifference = category(av) - category(bv);
           if (categoryDifference) return categoryDifference;
@@ -7255,7 +7257,7 @@
 
     function marketInsightSortHeader(label, key, sublabel = "") {
       const active = state.marketInsightSort.key === key;
-      const arrow = !active ? "↕" : key === "shortChange5w" ? (state.marketInsightSort.dir === "cover" ? "平仓↓" : "追空↓") : state.marketInsightSort.dir === "asc" ? "↑" : "↓";
+      const arrow = !active ? "↕" : ["shortChange5w", "shortChange10w"].includes(key) ? (state.marketInsightSort.dir === "cover" ? "平仓↓" : "追空↓") : state.marketInsightSort.dir === "asc" ? "↑" : "↓";
       return `<button class="market-insight-sort ${active ? "active" : ""}" data-action="sortMarketInsight" data-sort-key="${key}" data-sort-arrow="${arrow}"><span>${escapeHtml(label)}${sublabel ? `<span class="turnover-period">${escapeHtml(sublabel)}</span>` : ""}</span></button>`;
     }
 
@@ -7264,7 +7266,7 @@
     }
 
     function marketInsightShortSortHeader() {
-      return `<div class="market-insight-dual-sort">${marketInsightSortHeader("空头持仓比例", "shortRatio")}${marketInsightSortHeader("近5周变动", "shortChange5w")}</div>`;
+      return `<div class="market-insight-dual-sort">${marketInsightSortHeader("空头持仓比例", "shortRatio")}${marketInsightSortHeader("近5周变动", "shortChange5w")}${marketInsightSortHeader("近10周变动", "shortChange10w")}</div>`;
     }
 
     function marketInsightConnectSortHeader() {
@@ -7752,7 +7754,7 @@
           成交扩量 =（最近 N 个交易日换手率之和 ÷ 此前 N 个交易日换手率之和 − 1）× 100%。换手率按港股成交股数除以公司总股本计算，数据来自港交所及腾讯行情。前期合计为零或数据不足时显示 —。
           ${Object.values(state.marketTurnover?.byCode || {}).some(item => item.estimated30 || item.estimated10) ? "部分历史股本按可用股本估算。" : ""}
           5周超额收益 = 股票最近5个完整周度区间的累计涨跌幅 − 恒生指数同期累计涨跌幅。所有股票统一使用恒生指数；同期数据不足时显示 --。
-          空头持仓比例 = 证监会合计须申报淡仓股数 ÷ 报告日该港股类别的已发行股数（扣除库存股）。近5周变动按两期占比之差排序，下降为平仓，上升为追空。缺少可比数据时显示 --。
+          空头持仓比例 = 证监会合计须申报淡仓股数 ÷ 报告日该港股类别的已发行股数（扣除库存股）。近5周和近10周变动分别按两期占比之差排序，下降为平仓，上升为追空。缺少可比数据时显示 --。
           港股通比例优先使用港交所公布的日终合计持仓参考比例，缺失时按当日有效股本计算并标注“计算”。5 周变动按同一口径比较。
           数据源：<a href="${escapeHtml(snapshot.shortPositions?.sourceUrl || "https://www.sfc.hk/TC/Regulatory-functions/Market/Short-position-reporting/Aggregated-reportable-short-positions-of-specified-shares")}" target="_blank" rel="noopener">香港证监会</a>、<a href="${escapeHtml(snapshot.stockConnect?.sourceUrl || "https://www3.hkexnews.hk/sdw/search/mutualmarket.aspx?t=hk")}" target="_blank" rel="noopener">港交所</a>、腾讯/东方财富周线行情。
         </p>
@@ -7766,6 +7768,7 @@
         ...item,
         shortReportVerified: snapshot.shortPositions?.ratiosIncluded === true,
         shortRatioStored: snapshot.shortPositions?.byCode?.[item.rawCode]?.ratio ?? null,
+        shortChange10wPct: snapshot.shortPositions?.byCode?.[item.rawCode]?.change10w ?? null,
         shortChange5wPct: snapshot.shortPositions?.byCode?.[item.rawCode]?.change5w ?? null,
         shortShares: snapshot.shortPositions?.byCode?.[item.rawCode]?.shares ?? null,
         shortValueHkd: snapshot.shortPositions?.byCode?.[item.rawCode]?.valueHkd ?? null,
@@ -11087,7 +11090,7 @@
       }
       if (action === "sortMarketInsight") {
         const key = event.currentTarget.dataset.sortKey || "excess5w";
-        if (key === "shortChange5w") {
+        if (["shortChange5w", "shortChange10w"].includes(key)) {
           if (state.marketInsightSort.key !== key) state.marketInsightSort = { key, dir:"cover" };
           else if (state.marketInsightSort.dir === "cover") state.marketInsightSort = { key, dir:"add" };
           else state.marketInsightSort = defaultMarketInsightSort();

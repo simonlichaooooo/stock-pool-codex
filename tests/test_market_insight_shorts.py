@@ -58,11 +58,12 @@ const assert = require("node:assert/strict");
 const state = {}, MARKET_INSIGHT_BASE_INDEXES = [], marketInsightIssuedShares = () => 100;
 const marketInsightConstituents = () => ["0001","0002","0003"].map(rawCode=>({rawCode}));
 applyMarketInsightSnapshot({shortPositions:{ratiosIncluded:true,byCode:{
-  "0001":{shares:0,ratio:0,change5w:-1},"0002":{shares:5,ratio:null}
+  "0001":{shares:0,ratio:0,change5w:-1,change10w:2},"0002":{shares:5,ratio:null}
 }}});
 const old = state.marketInsightRows.map(r=>({stock_code:"0"+r.rawCode,short_ratio_pct:9,short_change_5w_pct:4}));
 const rows = applyPersistedMarketInsightUniverse(state.marketInsightRows,old,"ALL");
 assert.deepEqual(rows.map(marketInsightShortRatio),[0,null,null]);
+assert.deepEqual(rows.map(r=>r.shortChange10wPct),[2,null,null]);
 assert.deepEqual(rows.map(r=>r.shortChange5wPct),[-1,null,null]);
 """], check=True)
 
@@ -87,5 +88,11 @@ const state={marketInsightSort:{key:"shortChange5w",dir:"cover"}};
 const rows=[null,1.9,-2,2,0,-2.1].map((shortChange5wPct,order)=>({shortChange5wPct,order}));
 assert.deepEqual(sortedMarketInsightRows(rows).map(r=>r.shortChange5wPct),[-2.1,-2,0,2,1.9,null]);
 state.marketInsightSort.dir="add";
+const ten=rows.map(r=>({...r,shortChange10wPct:r.shortChange5wPct,shortChange5wPct:0}));
+state.marketInsightSort.key="shortChange10w";
+assert.deepEqual(sortedMarketInsightRows(ten).map(r=>r.shortChange10wPct),[2,1.9,0,-2.1,-2,null]);
+state.marketInsightSort.dir="cover";
+assert.deepEqual(sortedMarketInsightRows(ten).map(r=>r.shortChange10wPct),[-2.1,-2,0,2,1.9,null]);
+state.marketInsightSort={key:"shortChange5w",dir:"add"};
 assert.deepEqual(sortedMarketInsightRows(rows).map(r=>r.shortChange5wPct),[2,1.9,0,-2.1,-2,null]);
 """],cwd=ROOT,check=True)

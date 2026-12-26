@@ -67,7 +67,9 @@ assert.ok(isMarketInsightWatchlisted('0700'));
 await save('add', 'another');
 await save('remove');
 assert.deepEqual(readMarketInsightWatchlist().codes, ['9988']);
-assert.equal(readMarketInsightWatchlist().notes['0700'], undefined);
+loadMarketInsightWatchlist();
+await save('watch','new');
+assert.deepEqual(state.marketInsightWatchlistNotes['0700'].map(x=>x.text),['new','another']);
 """)
 
     def test_dates_and_empty_first_note(self):
@@ -147,10 +149,12 @@ assert.equal(state.marketInsightWatchlistNotes['0700'].length,1);
 assert.equal(db.notes['0700'].length,1);
 await save('remove');
 assert.ok(!db.codes.includes('0700'));
-assert.equal(db.notes['0700'],undefined);
+assert.equal(db.notes['0700'][0].text,'cloud');
 storage.clear();
 await syncMarketInsightWatchlist();
 assert.deepEqual(state.marketInsightWatchlistCodes,['9988','0001']);
+await save('watch');
+assert.equal(db.notes['0700'][0].text,'cloud');
 db=null;
 state.marketInsightWatchlistRevision=0;
 state.session.user.id='two';
