@@ -4334,8 +4334,10 @@
     .market-insight-table th { white-space:nowrap; vertical-align:top; padding-block:7px; font-size:12px; line-height:17px; }
     .market-insight-table th, .market-insight-table th * { text-decoration:none !important; }
     .market-insight-table .stock-name { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    @media (min-width:761px) {
-      .market-insight-table .sticky-col { width:170px; min-width:170px; max-width:170px; }
+    @media (min-width:861px) {
+      .market-insight-table { --stock-name-width:170px; }
+      .market-insight-table .sticky-col { width:var(--stock-name-width); min-width:var(--stock-name-width); max-width:var(--stock-name-width); }
+      .market-insight-table td.sticky-col[rowspan] { vertical-align:top; padding-top:17px; background:var(--panel-2); }
       .market-insight-table .stock-name { max-width:146px; }
       .market-insight-table .turnover-col { width:80px; padding-inline:5px; }
       .market-insight-table .turnover-col .market-insight-sort { gap:3px; text-align:right; }
@@ -4359,6 +4361,25 @@
     .market-insight-loading { display:inline-flex; align-items:center; gap:6px; color:var(--muted); }
     .market-insight-loading::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--brand); animation:pulse 1.2s ease-in-out infinite; }
     .market-insight-note { margin-top:10px; color:var(--muted); font-size:11px; line-height:1.65; }
+    .market-insight-table { container-type:inline-size; }
+    .market-insight-table tbody td.watch-notes { padding:0; }
+    .watch-note { position:sticky; left:var(--stock-name-width,0px); width:calc(100cqi - var(--stock-name-width,0px)); display:flex; align-items:center; gap:12px; padding:6px 12px; background:color-mix(in srgb,var(--brand-soft) 32%,var(--panel)); }
+    .watch-note + .watch-note { border-top:1px dashed var(--soft); }
+    .watch-note-text { display:flex; align-items:baseline; gap:10px; min-width:0; flex:1; color:var(--text); font-size:13px; line-height:1.6; }
+    .watch-note-text strong { flex:none; color:var(--brand-strong); font-size:12px; }
+    .watch-note-text span { white-space:pre-wrap; overflow-wrap:anywhere; }
+    .watch-note-actions { display:flex; align-items:center; gap:4px; white-space:nowrap; }
+    .watch-note-actions time { margin-right:8px; font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; }
+    .watch-note-actions button { min-height:26px; padding:0 8px; font-size:12px; color:var(--brand-strong); background:transparent; border-color:transparent; box-shadow:none; }
+    .watch-note-actions button:hover { background:var(--panel); border-color:var(--line); }
+    .watch-note-actions button.danger { color:var(--gain); }
+    dialog.watch-note-dialog { padding:0; color:var(--text); width:min(460px,calc(100vw - 32px)); }
+    .watch-note-dialog::backdrop { background:rgba(23,45,75,.32); backdrop-filter:blur(4px); }
+    .watch-note-dialog textarea { line-height:1.6; min-height:112px; }
+    .watch-note-dialog small { color:var(--muted); }
+    .watch-note-dialog [role="alert"] { font-size:13px; color:#ad3027; }
+    .watch-note-dialog .note-preview { white-space:pre-wrap; overflow-wrap:anywhere; max-height:30vh; overflow:auto; }
+    .watch-note-dialog .danger-primary { color:white; background:#ad3027; border-color:#ad3027; }
     .market-insight-row-actions { display:flex; align-items:center; gap:6px; white-space:nowrap; }
     .market-insight-detail-link { min-height:30px; padding:0 12px; border:1px solid color-mix(in srgb,var(--brand) 34%,transparent); border-radius:999px; background:color-mix(in srgb,var(--brand-soft) 44%,#fff); color:var(--brand-strong); font:inherit; font-weight:700; cursor:pointer; }
     .market-insight-detail-link:hover { border-color:var(--brand); background:var(--brand-soft); box-shadow:0 2px 6px rgba(16,24,40,.10); }
@@ -4885,6 +4906,26 @@
       .side-note-box > .markdown-editor { flex:none; padding-bottom:0; grid-template-rows:auto auto 320px auto; }
       .drawer-head-valuation { overflow-x:auto; justify-content:flex-start; }
     }
+    @media (max-width: 860px) {
+      .market-insight-table .table-scroll { max-height:none; }
+      .market-insight-table table { width:100%; min-width:0; }
+      .market-insight-table .sticky-col, .market-insight-table .market-insight-metric { min-width:0; }
+      .market-insight-table td { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+      .market-insight-table td::before { flex:1 1 auto; min-width:0; text-align:left; }
+      .market-insight-table td > div, .market-insight-table td > span { flex:0 0 auto; text-align:right; }
+      .market-insight-table tbody { grid-template-columns:minmax(0, 1fr); }
+      .market-insight-table td[data-label="股票名称"] { display:block; }
+      .market-insight-table td[data-label="股票名称"] > div { text-align:left; }
+      .market-insight-row-actions { justify-content:flex-end; }
+      .market-insight-table tr:has(+ .watch-notes-row) { border-radius:6px 6px 0 0; }
+      .market-insight-table .watch-notes-row { margin-top:-12px; border-radius:0 0 6px 6px; border-top:0; }
+      .market-insight-table td.watch-notes { display:block; }
+      .market-insight-table td.watch-notes::before { display:none; }
+      .market-insight-table td.watch-notes .watch-note { width:100%; flex-wrap:wrap; gap:4px; text-align:left; padding:8px 10px; }
+      .watch-note-text { flex-basis:100%; }
+      .watch-note-actions { margin-left:auto; }
+      .watch-note-actions button { min-height:32px; }
+    }
     @media (max-width: 760px) {
       .market-insight-head { align-items:stretch; flex-direction:column; }
       .market-insight-actions { align-items:stretch; }
@@ -4902,16 +4943,6 @@
       .market-insight-custom-filter-row { align-items:flex-start; flex-wrap:wrap; }
       .market-insight-custom-filter-list { flex-basis:100%; }
       .market-insight-custom-filter-actions { position:static; align-self:flex-end; margin:0 0 3px auto; order:-1; }
-      .market-insight-table .table-scroll { max-height:none; }
-      .market-insight-table table { width:100%; min-width:0; }
-      .market-insight-table .sticky-col, .market-insight-table .market-insight-metric { min-width:0; }
-      .market-insight-table td { display:flex; align-items:center; justify-content:space-between; gap:16px; }
-      .market-insight-table td::before { flex:1 1 auto; min-width:0; text-align:left; }
-      .market-insight-table td > div, .market-insight-table td > span { flex:0 0 auto; text-align:right; }
-      .market-insight-table tbody { grid-template-columns:minmax(0, 1fr); }
-      .market-insight-table td[data-label="股票名称"] { display:block; }
-      .market-insight-table td[data-label="股票名称"] > div { text-align:left; }
-      .market-insight-row-actions { justify-content:flex-end; }
       .market-insight-detail-panel { width:100vw; }
       .market-insight-detail-head { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:7px; padding:9px 10px; }
       .market-insight-detail-head .market-insight-detail-title { grid-column:1; }
@@ -5081,6 +5112,7 @@
       marketOverviewAppliedMetric: "",
       marketInsightSearch: "",
       marketInsightWatchlistCodes: [],
+      marketInsightWatchlistNotes: {},
       portfolios: [],
       activePortfolioId: "",
       portfolioModal: null,
@@ -6949,28 +6981,131 @@
       return `${MARKET_INSIGHT_WATCHLIST_STORAGE_PREFIX}${state.session?.user?.id || "guest"}`;
     }
 
-    function loadMarketInsightWatchlist() {
+    function readMarketInsightWatchlist() {
       const saved = readJson(marketInsightWatchlistStorageKey(), []);
-      state.marketInsightWatchlistCodes = [...new Set((Array.isArray(saved) ? saved : []).map((code) => String(code || "").padStart(4, "0")).filter(Boolean))];
+      // Older versions stored just the list of stock codes.
+      const rawCodes = Array.isArray(saved) ? saved : saved.codes;
+      const codes = [...new Set((Array.isArray(rawCodes) ? rawCodes : []).map(String).filter(code => /^\d{1,5}$/.test(code)).map(code => code.padStart(4, "0")))];
+      const notes = {};
+      for (const code of codes) {
+        const entries = saved.notes?.[code];
+        if (Array.isArray(entries)) notes[code] = entries.filter(note => note?.id && typeof note.text === "string" && /^\d{4}-\d{2}-\d{2}$/.test(note.date));
+      }
+      return { codes, notes };
+    }
+
+    function loadMarketInsightWatchlist({ codes, notes } = readMarketInsightWatchlist()) {
+      state.marketInsightWatchlistNotes = notes;
+      if (JSON.stringify(codes) === JSON.stringify(state.marketInsightWatchlistCodes)) return;
+      state.marketInsightWatchlistCodes = codes;
+      delete state.marketInsightCache.watchlist;
+      if (state.marketInsightIndexId === "watchlist") state.marketInsightRows = marketInsightConstituents("watchlist", state.marketInsightSnapshot);
     }
 
     function isMarketInsightWatchlisted(rawCode) {
       return state.marketInsightWatchlistCodes.includes(String(rawCode || "").padStart(4, "0"));
     }
 
-    function toggleMarketInsightWatchlist(rawCode) {
+    function renderMarketInsightWatchNotes(code) {
+      const notes = state.marketInsightWatchlistNotes[code] || [];
+      const year = String(new Date().getFullYear());
+      const buttons = `data-action="marketInsightWatchNote" data-code="${escapeHtml(code)}"`;
+      return `<tr class="watch-notes-row"><td class="watch-notes" colspan="10">${(notes.length ? notes : [null]).map(note => `
+        <div class="watch-note">
+          <div class="watch-note-text"><strong>备注</strong><span>${note ? escapeHtml(note.text) : "暂无备注"}</span></div>
+          <div class="watch-note-actions">
+            ${note ? `<time datetime="${note.date}" title="${note.date}">${note.date.startsWith(year + "-") ? note.date.slice(5) : note.date}</time>` : ""}
+            <button ${buttons} data-mode="add">+ 添加</button>
+            ${note ? `<button ${buttons} data-mode="edit" data-note-id="${escapeHtml(note.id)}">编辑</button>
+              <button class="danger" ${buttons} data-mode="delete" data-note-id="${escapeHtml(note.id)}">删除</button>` : ""}
+          </div>
+        </div>`).join("")}</td></tr>`;
+    }
+
+    function openMarketInsightWatchDialog(code, mode, noteId) {
+      const row = state.marketInsightRows.find(item => item.rawCode === code);
+      if (!row) return;
+      const notes = state.marketInsightWatchlistNotes[code] || [];
+      const note = notes.find(item => item.id === noteId);
+      if ((mode === "edit" || mode === "delete") && !note) return;
+      const removing = mode === "remove" || mode === "delete";
+      const title = { watch:"加入自选", add:"添加备注", edit:"编辑备注", delete:"删除备注", remove:"移出自选" }[mode];
+      const submit = { watch:"加入自选", add:"添加备注", edit:"保存修改", delete:"确认删除", remove:"确认移出" }[mode];
+      const key = marketInsightWatchlistStorageKey();
+      // Keep the draft and focus intact when background quotes re-render #app.
+      const dialog = document.createElement("dialog");
+      dialog.className = "simple-modal watch-note-dialog";
+      dialog.setAttribute("aria-label", title);
+      dialog.innerHTML = `<form>
+        <div class="simple-modal-head"><h2>${title}</h2><button type="button" class="icon" aria-label="关闭">×</button></div>
+        <div class="simple-modal-body">
+          <strong>${escapeHtml(row.name)} · ${escapeHtml(row.code)}</strong>
+          ${removing
+            ? mode === "delete" ? `<div class="note-preview">${escapeHtml(note.text)}</div><small>删除这条备注后，股票仍保留在自选中。</small>`
+              : `<div>确定移出自选吗？${notes.length ? `这只股票的 ${notes.length} 条备注也将删除，无法恢复。` : ""}</div>`
+            : `<label class="field"><span>备注${mode === "watch" ? "（选填）" : ""}</span><textarea rows="4" autofocus placeholder="记下关注理由或下次要跟踪的变化" ${mode === "watch" ? "" : "required"}></textarea></label>
+              <small>备注仅保存在当前浏览器中。</small>`}
+          <div role="alert" hidden></div>
+        </div>
+        <div class="simple-modal-foot"><button type="button" ${removing ? "autofocus" : ""}>取消</button><button class="${removing ? "danger-primary" : "primary"}" type="submit">${submit}</button></div>
+      </form>`;
+      const input = dialog.querySelector("textarea");
+      if (input && note) input.value = note.text;
+      dialog.querySelectorAll('button[type="button"]').forEach(button => button.onclick = () => dialog.close());
+      dialog.onclose = () => dialog.remove();
+      dialog.onsubmit = event => {
+        event.preventDefault();
+        const text = input?.value.trim() || "";
+        const error = dialog.querySelector('[role="alert"]');
+        if (input && mode !== "watch" && !text) {
+          error.textContent = "请输入备注内容。";
+          error.hidden = false;
+          input.focus();
+          return;
+        }
+        if (key !== marketInsightWatchlistStorageKey()) return dialog.close();
+        try {
+          saveMarketInsightWatchChange(code, mode, text, note, notes);
+        } catch (err) {
+          error.textContent = err.message || "保存失败，请检查浏览器存储空间。";
+          error.hidden = false;
+          return;
+        }
+        dialog.close();
+        renderMarketInsightWatchChange();
+      };
+      document.body.append(dialog);
+      dialog.showModal();
+    }
+
+    function saveMarketInsightWatchChange(code, mode, text, note, previousNotes) {
+      const saved = readMarketInsightWatchlist();
+      const notes = saved.notes[code] || [];
+      const alreadyWatched = saved.codes.includes(code);
+      if (alreadyWatched === (mode === "watch") || JSON.stringify(notes) !== JSON.stringify(previousNotes)) {
+        throw new Error("自选已在其他页面更新，请刷新后重试。");
+      }
+      if (mode === "remove") {
+        saved.codes = saved.codes.filter(item => item !== code);
+        delete saved.notes[code];
+      } else {
+        if (mode === "watch") saved.codes.push(code);
+        if (mode === "delete") saved.notes[code] = notes.filter(item => item.id !== note.id);
+        else if (mode === "edit") saved.notes[code] = notes.map(item => item.id === note.id ? { ...item, text } : item);
+        else if (text) saved.notes[code] = [{ id:id("watch-note"), text, date:localDateTimeMinuteValue().slice(0, 10) }, ...notes];
+      }
+      try {
+        writeJson(marketInsightWatchlistStorageKey(), saved);
+      } catch {
+        throw new Error("保存失败，请检查浏览器存储空间后重试。");
+      }
+      loadMarketInsightWatchlist(saved);
+    }
+
+    function renderMarketInsightWatchChange() {
       const scrollPosition = { left:window.scrollX, top:window.scrollY };
       const tableScroller = document.querySelector(".market-insight-table .table-scroll");
       const tableScrollPosition = tableScroller ? { left:tableScroller.scrollLeft, top:tableScroller.scrollTop } : null;
-      const normalizedCode = String(rawCode || "").padStart(4, "0");
-      if (!normalizedCode) return;
-      state.marketInsightWatchlistCodes = isMarketInsightWatchlisted(normalizedCode)
-        ? state.marketInsightWatchlistCodes.filter((code) => code !== normalizedCode)
-        : [...state.marketInsightWatchlistCodes, normalizedCode];
-      writeJson(marketInsightWatchlistStorageKey(), state.marketInsightWatchlistCodes);
-      delete state.marketInsightCache.watchlist;
-      if (state.marketInsightIndexId === "watchlist") state.marketInsightRows = marketInsightConstituents("watchlist", state.marketInsightSnapshot);
-      state.marketInsightPage = 1;
       render();
       const restoreScroll = () => {
         window.scrollTo(scrollPosition.left, scrollPosition.top);
@@ -7536,7 +7671,7 @@
                 const connectRatio = marketInsightConnectRatio(row);
                 const rating = ratings.get(row.id) || marketInsightRating(row);
                 return `<tr data-market-insight-code="${escapeHtml(row.rawCode)}">
-                  <td data-label="股票名称" class="sticky-col"><div class="stock-name" title="${escapeHtml(marketInsightNameTitle(row))}">${escapeHtml(row.name)}</div><div class="stock-code">${escapeHtml(row.code)}${rating.score ? `<span class="market-insight-rating-badge" title="${rating.score}星"><span class="rating-score" aria-label="${rating.score}星">${"★".repeat(rating.score)}</span></span>` : ""}</div></td>
+                  <td data-label="股票名称" class="sticky-col"${index.id === "watchlist" ? ' rowspan="2"' : ""}><div class="stock-name" title="${escapeHtml(marketInsightNameTitle(row))}">${escapeHtml(row.name)}</div><div class="stock-code">${escapeHtml(row.code)}${rating.score ? `<span class="market-insight-rating-badge" title="${rating.score}星"><span class="rating-score" aria-label="${rating.score}星">${"★".repeat(rating.score)}</span></span>` : ""}</div></td>
                   ${marketInsightExcessCell(row.excess5w, rating.rules[0], row.metricWeekDate)}
                   ${marketTurnoverCell(row, 3)}
                   ${marketTurnoverCell(row, 10)}
@@ -7547,7 +7682,7 @@
                   ${marketInsightShortChangeCell(row, shortRatio, rating.rules[3])}
                   ${marketInsightConnectChangeCell(row, connectRatio, rating.rules[4])}
                   <td data-label="操作"><div class="market-insight-row-actions"><button class="market-insight-watchlist-button ${isMarketInsightWatchlisted(row.rawCode) ? "active" : ""}" data-action="toggleMarketInsightWatchlist" data-code="${escapeHtml(row.rawCode)}" aria-pressed="${isMarketInsightWatchlisted(row.rawCode)}"><span class="market-insight-watchlist-icon" aria-hidden="true">${isMarketInsightWatchlisted(row.rawCode) ? "✓" : "+"}</span><span class="market-insight-watchlist-label">${isMarketInsightWatchlisted(row.rawCode) ? "已加" : "自选"}</span></button><button class="market-insight-detail-link" data-action="openMarketInsightDetail" data-code="${escapeHtml(row.rawCode)}">查看详情</button></div></td>
-                </tr>`;
+                </tr>${index.id === "watchlist" ? renderMarketInsightWatchNotes(row.rawCode) : ""}`;
               }).join("")}</tbody>
             </table>
           </div>
@@ -7659,6 +7794,7 @@
       const universeResult = await fetchPersistedMarketInsightUniverse(index.code, { force })
         .then((universe) => ({ universe, error:null }))
         .catch((error) => ({ universe:null, error }));
+      if (indexId === "watchlist") rows = rows.filter(row => isMarketInsightWatchlisted(row.rawCode));
       if (universeResult.universe) {
         rows = applyPersistedMarketInsightUniverse(rows, universeResult.universe, index.code);
         state.marketInsightRows = [...rows];
@@ -10852,6 +10988,9 @@
         state.profileRequired = false;
         state.stocks = [];
         state.marketInsightWatchlistCodes = [];
+        state.marketInsightWatchlistNotes = {};
+        delete state.marketInsightCache.watchlist;
+        if (state.marketInsightIndexId === "watchlist") state.marketInsightRows = [];
         state.marketInsightCustomFilters = [];
         state.marketInsightCustomActiveIds = [];
         state.marketInsightCustomStorageReady = false;
@@ -10878,7 +11017,11 @@
         render();
         return;
       }
-      if (action === "toggleMarketInsightWatchlist") toggleMarketInsightWatchlist(event.currentTarget.dataset.code || "");
+      if (action === "toggleMarketInsightWatchlist" || action === "marketInsightWatchNote") {
+        const { code, mode, noteId } = event.currentTarget.dataset;
+        openMarketInsightWatchDialog(code, mode || (isMarketInsightWatchlisted(code) ? "remove" : "watch"), noteId);
+        return;
+      }
       if (action === "selectMarketInsightIndex") {
         const indexId = event.currentTarget.dataset.indexId || "all";
         if (indexId !== state.marketInsightIndexId) {
